@@ -1,5 +1,6 @@
 import asyncio
 from collections import defaultdict
+from dataclasses import dataclass, field
 import json
 import logging
 import uuid
@@ -16,9 +17,16 @@ logger = logging.getLogger(__name__)
 CHANNEL_PREFIX = "krikbuzz:match:"
 
 
+@dataclass
+class _ClientState:
+    last_seq: int = 0
+    replaying: bool = False
+    pending: list[dict] = field(default_factory=list)
+
+
 class ConnectionManager:
     def __init__(self, redis_url: str | None = None, instance_id: str | None = None) -> None:
-        self._connections: dict[str, dict[WebSocket, int]] = defaultdict(dict)
+        self._connections: dict[str, dict[WebSocket, _ClientState]] = defaultdict(dict)
         self._lock = asyncio.Lock()
         self.instance_id = instance_id or str(uuid.uuid4())
         self._explicit_redis_url = redis_url
@@ -149,9 +157,31 @@ class ConnectionManager:
                 await self._close_redis()
                 await asyncio.sleep(2.0)
 
-    async def register(self, match_id: str, websocket: WebSocket, last_seq: int) -> None:
+    async def register(self, match_id: str, websocket: WebSocket, last_seq: int, replaying: bool = False) -> None:
         async with self._lock:
-            self._connections[match_id][websocket] = last_seq
+            self._connections[match_id][websocket] = _ClientState(last_seq=last_seq, replaying=replaying)
+
+    async def finish_replay(self, match_id: str, websocket: WebSocket, last_sent_seq: int) -> None:
+        while True:
+            async with self._lock:
+                state = self._connections.get(match_id, {}).get(websocket)
+                if state is None:
+                    return
+                state.last_seq = max(state.last_seq, last_sent_seq)
+                queued = list(state.pending)
+                state.pending.clear()
+                if not queued:
+                    state.replaying = False
+                    return
+
+            for payload in queued:
+                event_type = payload.get("type")
+                event_seq = payload.get("seq")
+                if event_type == "ball" and isinstance(event_seq, int):
+                    if event_seq <= last_sent_seq:
+                        continue
+                    last_sent_seq = event_seq
+                await asyncio.wait_for(websocket.send_json(payload), timeout=2.0)
 
     async def unregister(self, match_id: str, websocket: WebSocket) -> None:
         async with self._lock:
@@ -179,8 +209,14 @@ class ConnectionManager:
         }
 
     async def _local_broadcast(self, match_id: str, payload: dict) -> None:
+        targets: list[tuple[WebSocket, int]] = []
         async with self._lock:
-            targets = list(self._connections.get(match_id, {}).items())
+            conn_map = self._connections.get(match_id, {})
+            for ws, state in conn_map.items():
+                if state.replaying:
+                    state.pending.append(payload)
+                else:
+                    targets.append((ws, state.last_seq))
 
         if not targets:
             return
@@ -196,8 +232,9 @@ class ConnectionManager:
                 await asyncio.wait_for(ws.send_json(payload), timeout=2.0)
                 if event_type == "ball" and isinstance(event_seq, int):
                     async with self._lock:
-                        if ws in self._connections.get(match_id, {}):
-                            self._connections[match_id][ws] = max(self._connections[match_id][ws], event_seq)
+                        state = self._connections.get(match_id, {}).get(ws)
+                        if state is not None:
+                            state.last_seq = max(state.last_seq, event_seq)
             except Exception:
                 self._dropped_events += 1
                 stale.append(ws)

@@ -1,17 +1,29 @@
 from datetime import datetime
 import re
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 # --- Auth ---
 class SignupRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    username: str | None = Field(default=None, min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    name: str | None = Field(default=None, min_length=2, max_length=80)
     email: str = Field(..., min_length=5, max_length=120)
     password: str = Field(..., min_length=6, max_length=128)
     role: Literal["fan"] = "fan"
+
+    @model_validator(mode="after")
+    def ensure_username_from_name(self) -> "SignupRequest":
+        if self.username:
+            return self
+        if self.name and self.name.strip():
+            derived = re.sub(r"[^a-zA-Z0-9_.-]+", "_", self.name.strip()).strip("_")
+            if len(derived) >= 3:
+                self.username = derived[:50]
+                return self
+        raise ValueError("username (3-50 chars: letters, numbers, _, ., -) or valid name is required")
 
     @field_validator("email")
     @classmethod
@@ -23,8 +35,17 @@ class SignupRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=120)
+    username: str | None = Field(default=None, min_length=1, max_length=120)
+    email: str | None = Field(default=None, min_length=1, max_length=120)
     password: str = Field(..., min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def ensure_identifier(self) -> "LoginRequest":
+        ident = (self.username or self.email or "").strip()
+        if not ident:
+            raise ValueError("username or email is required")
+        self.username = ident
+        return self
 
 
 class UserResponse(BaseModel):
@@ -41,6 +62,7 @@ class UserResponse(BaseModel):
 
 
 class AuthResponse(BaseModel):
+    token: str
     access_token: str
     token_type: str = "bearer"
     user: UserResponse

@@ -146,3 +146,74 @@ def test_predictions_same_over_across_different_innings(client, fan_token, admin
         headers=fan_headers,
     )
     assert locked_inn1.status_code == 400
+
+    # Complete over 1 of innings 2 (6 balls -> 12 runs, bucket 11+) and verify innings 2 settlement
+    # First predict innings 2, over 1 as 11+ (before any innings 2 balls are bowled)
+    p_inn2_o1 = client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 2, "over_number": 1, "bucket": "11+"},
+        headers=fan_headers,
+    )
+    assert p_inn2_o1.status_code == 201
+
+    for _ in range(6):
+        client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 2},
+            headers=admin_headers,
+        )
+
+    preds = client.get("/api/matches/demo/predictions", headers=fan_headers).json()
+    by_inn_over = {(p["innings"], p["over_number"]): p for p in preds}
+    assert by_inn_over[(2, 1)]["points_awarded"] == 10
+    assert by_inn_over[(2, 1)]["actual_runs"] == 12
+    # Innings 1 over 2 prediction remains untouched/unsettled
+    assert by_inn_over[(1, 2)]["points_awarded"] is None
+
+
+def test_prediction_locks_on_wide_start_and_zero_point_leaderboard(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Fan predicts 0-5 for over 2
+    assert (
+        client.post(
+            "/api/matches/demo/predictions",
+            json={"over_number": 2, "bucket": "0-5"},
+            headers=fan_headers,
+        ).status_code
+        == 201
+    )
+
+    # Bowling a wide as first delivery of over 2 keeps legal_balls=6 but MUST lock over 2
+    wide_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 0, "extra_type": "wide", "extras": 1},
+        headers=admin_headers,
+    )
+    assert wide_res.status_code == 200
+
+    fan2 = client.post(
+        "/api/auth/signup",
+        json={"username": "late_fan", "email": "late@example.com", "password": "password123"},
+    ).json()
+    late_res = client.post(
+        "/api/matches/demo/predictions",
+        json={"over_number": 2, "bucket": "11+"},
+        headers={"Authorization": f"Bearer {fan2['access_token']}"},
+    )
+    assert late_res.status_code == 400
+
+    # Complete over 2 with 6 boundaries (1 + 24 = 25 runs, bucket 16+/11+) -> 0-5 scores 0 pts
+    for _ in range(6):
+        client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 4},
+            headers=admin_headers,
+        )
+
+    lb = client.get("/api/matches/demo/leaderboard", headers=fan_headers).json()
+    assert lb[0]["username"] == "fan_test"
+    assert lb[0]["total_points"] == 0
+    assert lb[0]["exact_hits"] == 0
+    assert lb[0]["adjacent_hits"] == 0

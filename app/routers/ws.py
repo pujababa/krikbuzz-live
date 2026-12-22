@@ -30,6 +30,9 @@ async def match_websocket(
             await websocket.close(code=1008)
             return
 
+        # Register in replaying mode BEFORE querying DB so any ball broadcast during replay is buffered
+        await ws_manager.register(matchId, websocket, last_sent_seq, replaying=True)
+
         # Replay missed balls in strictly increasing seq order BEFORE live events
         missed_balls = list(
             db.scalars(
@@ -38,15 +41,17 @@ async def match_websocket(
                 .order_by(Ball.seq.asc())
             )
         )
+    finally:
+        db.close()
+
+    try:
         for ball in missed_balls:
             event = ball_to_event(ball).model_dump(mode="json")
             await websocket.send_json(event)
             last_sent_seq = ball.seq
-    finally:
-        db.close()
 
-    await ws_manager.register(matchId, websocket, last_sent_seq)
-    try:
+        await ws_manager.finish_replay(matchId, websocket, last_sent_seq)
+
         while True:
             # Keep connection open and handle optional client pings
             data = await websocket.receive_text()

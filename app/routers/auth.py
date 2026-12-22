@@ -61,14 +61,15 @@ def signup(payload: SignupRequest, response: Response, db: Session = Depends(get
 
     token = create_access_token(user.id, user.username, user.role)
     _set_session_cookie(response, token)
-    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
+    return AuthResponse(token=token, access_token=token, user=UserResponse.model_validate(user))
 
 
 @router.post("/login", response_model=AuthResponse)
 def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+    identifier = (payload.username or payload.email or "").strip()
     user = db.scalar(
         select(User).where(
-            or_(User.username == payload.username, User.email == payload.username.lower())
+            or_(User.username == identifier, User.email == identifier.lower())
         )
     )
     if not user or not verify_password(payload.password, user.password_hash):
@@ -84,7 +85,7 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
 
     token = create_access_token(user.id, user.username, user.role)
     _set_session_cookie(response, token)
-    return AuthResponse(access_token=token, user=UserResponse.model_validate(user))
+    return AuthResponse(token=token, access_token=token, user=UserResponse.model_validate(user))
 
 
 @router.post("/logout")

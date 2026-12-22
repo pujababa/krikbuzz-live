@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import random
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ _SIMULATOR_TASKS: dict[str, asyncio.Task] = {}
 _LAST_SEQ_BY_MATCH: dict[str, int] = {}
 _MATCH_DELIVERY_LOCKS: dict[str, asyncio.Lock] = {}
 _SIM_LOCK_TTL_SECONDS = 10
+logger = logging.getLogger(__name__)
 
 
 def _get_delivery_lock(match_id: str) -> asyncio.Lock:
@@ -277,6 +279,13 @@ async def _simulator_loop(match_id: str, interval_seconds: float, loop_forever: 
                                 {"type": "scoreboard", "match": state.model_dump(mode="json")},
                             )
                         continue
+                    break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception("Simulator error for match %s: %s", match_id, exc)
+                ws_manager.record_error(f"Simulator error ({match_id}): {exc}")
+                if not loop_forever:
                     break
             finally:
                 db.close()
