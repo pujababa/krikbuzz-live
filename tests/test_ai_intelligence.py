@@ -86,3 +86,133 @@ def test_ai_failure_never_blocks_ball_delivery(client, admin_token, monkeypatch)
     # Verify background task doesn't crash even if Gemini fails
     ball_id = sim_res.json()["ball"]["id"]
     asyncio.run(ai_service.generate_ai_commentary_task(ball_id, "demo"))
+
+
+def test_ai_commentary_persists_grounded_data_and_gemini_paths(client, admin_token, test_db_engine, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import httpx
+    from sqlalchemy.orm import sessionmaker
+    from app.config import Settings
+    from app.models import Ball
+
+    # 1. Slow/hanging Gemini never blocks ball delivery endpoint
+    async def slow_gemini(*_args, **_kwargs):
+        await asyncio.sleep(0.5)
+        return "AI Live: Crisp boundary!"
+
+    monkeypatch.setattr(ai_service, "_call_gemini", slow_gemini)
+    sim_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 6, "commentary": "Launched over long-on!"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert sim_res.status_code == 200
+    ball_id = sim_res.json()["ball"]["id"]
+
+    # 2. Commentary task uses stored ball data & persists ai_commentary
+    captured_prompts = []
+
+    async def grounded_gemini(prompt, **_kwargs):
+        captured_prompts.append(prompt)
+        return "AI Broadcast: Kohli dispatches Starc over long-on for six!"
+
+    monkeypatch.setattr(ai_service, "_call_gemini", grounded_gemini)
+    asyncio.run(ai_service.generate_ai_commentary_task(ball_id, "demo"))
+    assert len(captured_prompts) == 1
+    assert "Josh Hazlewood" in captured_prompts[0]
+    assert "Virat Kohli" in captured_prompts[0]
+    assert "1.1" in captured_prompts[0]
+
+    Session = sessionmaker(bind=test_db_engine)
+    db = Session()
+    try:
+        ball = db.get(Ball, ball_id)
+        assert ball is not None
+        assert ball.ai_commentary == "AI Broadcast: Kohli dispatches Starc over long-on for six!"
+    finally:
+        db.close()
+
+    # 3. Real _call_gemini timeout & non-retryable 400 error handling
+    monkeypatch.undo()
+    monkeypatch.setattr(ai_service, "get_settings", lambda: Settings(gemini_api_key="test-key", gemini_model="gemini-2.5-flash"))
+
+    class TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "AsyncClient", TimeoutClient)
+    assert asyncio.run(ai_service._call_gemini("hi", max_retries=1)) is None
+
+    class BadStatusClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, *args, **kwargs):
+            return SimpleNamespace(status_code=400, json=lambda: {})
+
+    monkeypatch.setattr(httpx, "AsyncClient", BadStatusClient)
+    assert asyncio.run(ai_service._call_gemini("hi", max_retries=1)) is None
+
+
+def test_ask_summary_and_moderation_with_configured_gemini_and_malformed_json(client, fan_token, monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setattr(ai_service, "get_settings", lambda: Settings(gemini_api_key="test-key", gemini_model="gemini-2.5-flash"))
+    headers = {"Authorization": f"Bearer {fan_token}"}
+
+    # 1. Ask the Match uses Gemini with stored match context when configured
+    seen = []
+
+    async def fake_ask_gemini(prompt, **_kwargs):
+        seen.append(prompt)
+        return "India are 21/0 in 1.1 overs based on recorded data."
+
+    monkeypatch.setattr(ai_service, "_call_gemini", fake_ask_gemini)
+    ask_ok = client.post("/api/matches/demo/ask", json={"question": "What is the score?"}, headers=headers)
+    assert ask_ok.status_code == 200
+    assert ask_ok.json()["source"] == "gemini_match_data"
+    assert ask_ok.json()["answered"] is True
+    assert "India" in seen[0]
+
+    # 2. Unanswerable question is refused BEFORE calling Gemini
+    seen.clear()
+    refused = client.post("/api/matches/demo/ask", json={"question": "What is the pitch report and toss?"}, headers=headers)
+    assert refused.status_code == 200
+    assert refused.json()["answered"] is False
+    assert refused.json()["grounded"] is True
+    assert seen == []
+
+    # 3. Malformed JSON in ai-summary falls back cleanly to match_data
+    async def bad_json_gemini(*_args, **_kwargs):
+        return "{not-valid-json"
+
+    monkeypatch.setattr(ai_service, "_call_gemini", bad_json_gemini)
+    summ = client.post("/api/matches/demo/ai-summary", headers=headers)
+    assert summ.status_code == 200
+    assert summ.json()["source"] == "match_data"
+    assert len(summ.json()["highlights"]) == 3
+
+    # 4. Gemini chat moderation BLOCK -> HTTP 422, ALLOW -> HTTP 201
+    async def block_gemini(*_args, **_kwargs):
+        return "BLOCK"
+
+    monkeypatch.setattr(ai_service, "_call_gemini", block_gemini)
+    blocked_chat = client.post("/api/matches/demo/chat", json={"message": "hostile taunt"}, headers=headers)
+    assert blocked_chat.status_code == 422
+
+    async def allow_gemini(*_args, **_kwargs):
+        return "ALLOW"
+
+    monkeypatch.setattr(ai_service, "_call_gemini", allow_gemini)
+    allowed_chat = client.post("/api/matches/demo/chat", json={"message": "Great batting!"}, headers=headers)
+    assert allowed_chat.status_code == 201
