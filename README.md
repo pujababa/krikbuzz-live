@@ -1,0 +1,100 @@
+# Krikbuzz Live — AI-Powered Cricket Match Centre
+
+A production-grade, real-time, installable PWA cricket match centre built with **FastAPI**, **SQLAlchemy 2.0**, **Alembic**, **Native WebSockets** (with optional **Redis Pub/Sub**), **Gemini AI**, and a responsive **HTML5/CSS3/Vanilla JS** dashboard.
+
+## Features & Workspaces
+
+The application provides **11 core fan workspaces** plus the **Krikbuzz Match Intelligence Lab** and a dedicated **Admin Control Centre (`/admin`)**:
+
+1. **Match Centre (`live`)**: Broadcast-style live scoreboard, recent-ball strip, current batters/bowler, run progression preview, next-over prediction, and live activity.
+2. **Live Commentary (`commentary`)**: Ball-by-ball timeline with event badges (`WICKET`, `FOUR`, `SIX`, `EXTRA`) and asynchronous AI commentary.
+3. **Full Scorecard (`scorecard`)**: Innings-switching batting and bowling tables, extras, partnerships, and fall of wickets.
+4. **Match Analytics (`analytics`)**: Worm comparison chart, Manhattan over-by-over chart, run rate & chase pressure, turning points, and explainable deterministic win probability.
+5. **Predictions (`predictions`)**: Over-wise fan predictions that lock once an over starts, enforce 1 prediction per user per over, and award **10 pts** (exact bucket) or **3 pts** (adjacent bucket).
+6. **Leaderboard (`leaderboard`)**: Match-level and paginated global fan leaderboards.
+7. **Fan Chat (`chat`)**: Real-time fan chat with sliding-window rate limiting (5 messages / 10s -> `HTTP 429`) and abuse moderation (`HTTP 422`).
+8. **AI Match Assistant (`ask`)**: Grounded `Ask the Match`, AI match summary (3 highlights), tactical brief, and head-to-head comparison using persisted match data only.
+9. **Player Insights (`players`)**: Per-match player performance cards, AI player analysis, and cross-match **Historical Player Trends & Consistency** (`player_match_stats`).
+10. **My Profile (`profile`)**: Fan profile customization (bio/avatar) and activity-earned achievement badges.
+11. **Favourites (`favourites`)**: Saved favourite matches and searchable match directory (`?q=&status=`).
+12. **Match Intelligence Lab (`lab`)**: Interactive ball-by-ball Match Replay (`1x/2x/4x`), read-only What-If Simulation Engine, Batter-vs-Bowler Player Battles (`match` & `historical` scopes), and AI Match Report Studio with PDF export.
+- **Admin Control Centre (`/admin`)**: Protected server-side via `require_admin` for match management, simulator controls, user activation/deactivation, chat moderation, and System Command Center telemetry.
+- **Installable PWA & Offline Scorecard**: `manifest.webmanifest`, service worker (`/sw.js`), and IndexedDB snapshot caching with explicit `ONLINE`/`OFFLINE` and `CACHED` freshness indicators (never caching auth tokens or private data).
+
+## Technology Stack
+
+- **Backend**: Python 3.14, FastAPI, Uvicorn, SQLAlchemy 2.0, Alembic, PyJWT, bcrypt, httpx, redis-py
+- **Database**: SQLite (local development) / PostgreSQL via `psycopg` (production)
+- **Realtime**: Native ASGI WebSockets + optional Redis Pub/Sub
+- **AI**: Google Gemini API (`gemini-2.5-flash` by default) with deterministic DB-grounded fallbacks
+- **Frontend**: HTML5, CSS3, Vanilla JavaScript, IndexedDB, Service Worker
+- **Testing**: Pytest, pytest-asyncio, websockets, Playwright
+
+## Architecture Overview
+
+- **`app/main.py`**: FastAPI application factory, lifespan startup/shutdown (DB init, demo seeding, WebSocket manager, `demo` simulator), CORS, and static/PWA route serving.
+- **`app/models.py` & `alembic/`**: Normalized SQLAlchemy ORM models (`User`, `Match`, `Ball`, `Prediction`, `ChatMessage`, `MatchFavourite`, `PlayerMatchStat`) and Alembic migrations (`0001` -> `0003`).
+- **`app/services/cricket.py` & `simulator.py`**: Legal-ball over math (`0.1`–`0.5`, `1.0`), wides/no-balls handling, monotonic `seq` generation, prediction settlement, and always-live `demo` match loop.
+- **`app/services/ws_manager.py` & `app/routers/ws.py`**: Ordered missed-ball replay (`?since={seq}`) before live delivery, plus optional Redis Pub/Sub fan-out with automatic in-memory fallback.
+- **`app/services/ai.py`**: Non-blocking Gemini integration with timeouts, bounded retry, and deterministic database-grounded fallbacks.
+- **`app/services/intelligence_lab.py`**: Replay reconstruction, read-only What-If simulation, historical player aggregation, and batter-vs-bowler battle analytics.
+
+## Local Installation & Startup
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000` (Fan Match Centre) or `http://127.0.0.1:8000/admin` (Admin Control Centre).
+
+## Environment Variables
+
+Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`):
+
+| Variable | Description | Placeholder / Default |
+|---|---|---|
+| `APP_NAME` | Application display name | `Krikbuzz Live` |
+| `ENVIRONMENT` | `development` or `production` | `development` |
+| `SECRET_KEY` | Strong random JWT signing key (`>= 32` chars in production) | `<your-32-plus-char-random-secret>` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT expiration in minutes | `1440` |
+| `DATABASE_URL` | SQLite locally or PostgreSQL URL in production | `sqlite:///./krikbuzz_live.db` |
+| `REDIS_URL` | Optional Redis connection URL for multi-instance WS Pub/Sub | `<optional-redis-url>` |
+| `GEMINI_API_KEY` | Optional server-side Gemini API key | `<optional-gemini-api-key>` |
+| `GEMINI_MODEL` | Gemini model identifier | `gemini-2.5-flash` |
+| `CORS_ORIGINS` | Comma-separated allowed origins in production | `https://your-app.onrender.com` |
+| `ADMIN_BOOTSTRAP_PASSWORD` | Initial admin password used only in production if no admin exists | `<strong-admin-password>` |
+| `AUTO_START_DEMO_SIMULATOR` | Auto-start the 3s `demo` match simulator | `true` |
+
+## API Health & WebSocket Functionality
+
+- **Health Check**: `GET /api/health` returns `{"status": "ok", "app": "Krikbuzz Live", "environment": "..."}`.
+- **WebSocket**: `WS /ws?matchId=demo&since=0`
+  - Replays persisted balls with `seq > since` in ascending order before delivering live events.
+  - Every ball event includes `"type": "ball"` and monotonically increasing integer `"seq"`.
+
+## Testing Instructions
+
+```powershell
+# Run full backend & integration suite (45 tests)
+pytest -v
+
+# Run 50-client WebSocket load test against a running server
+python tests/load_test_websocket.py
+```
+
+Latest verified local test runs:
+- **Pytest**: **45 passed, 0 failed** (`pytest -v`)
+- **50-Client WebSocket Load Test**: 50 concurrent clients, 300/300 deliveries received, 0 missing, 0 duplicates, 0 out-of-order, average latency `24.61 ms`, P95 `33.33 ms`, max `33.98 ms`.
+
+## Deployment on Render
+
+`render.yaml` defines the Web Service and managed PostgreSQL database (`krikbuzz-db`):
+- **Build Command**: `pip install -r requirements.txt`
+- **Start Command**: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*" --ws-ping-interval 20 --ws-ping-timeout 20`
+- **Health Check Path**: `/api/health`
+- Set `ADMIN_BOOTSTRAP_PASSWORD`, `CORS_ORIGINS`, and optional `GEMINI_API_KEY` / `REDIS_URL` in the Render dashboard.

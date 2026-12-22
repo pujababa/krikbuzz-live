@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Krikbuzz Live — Admin Control Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">KL</span>
+        <div>
+          <div class="brand-title">Krikbuzz Live · Admin</div>
+          <div class="brand-sub">Operations &amp; Moderation Console</div>
+        </div>
+      </div>
+      <div class="topbar-status">
+        <a href="/" class="btn btn-secondary btn-sm" style="text-decoration:none">← Fan Match Centre</a>
+        <span id="admin-user-chip" class="user-chip">Checking auth...</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="admin-gate" class="container main-shell hidden">
+    <div class="card">
+      <h2>Admin Authorization Required</h2>
+      <p class="muted-text">Please sign in with an admin account on the <a href="/" style="color:var(--green-bright)">Match Centre</a> to access this dashboard.</p>
+    </div>
+  </div>
+
+  <div id="admin-shell" class="admin-shell hidden">
+    <aside class="admin-sidebar" aria-label="Admin Navigation">
+      <button class="admin-nav-btn active" data-section="overview" type="button">Live System Stats</button>
+      <button class="admin-nav-btn" data-section="command" type="button">System Command Center</button>
+      <button class="admin-nav-btn" data-section="matches" type="button">Match Management</button>
+      <button class="admin-nav-btn" data-section="users" type="button">User Management</button>
+      <button class="admin-nav-btn" data-section="moderation" type="button">Chat Moderation</button>
+    </aside>
+
+    <main class="admin-content">
+      <!-- Overview -->
+      <section id="sec-overview" class="admin-sec">
+        <div class="card-header">
+          <h2>Live System Statistics</h2>
+          <button id="btn-refresh-stats" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+        </div>
+        <div id="admin-stats-grid" class="stats-grid"></div>
+      </section>
+
+      <!-- System Command Center -->
+      <section id="sec-command" class="admin-sec hidden">
+        <div class="card-header">
+          <h2>System Command Center</h2>
+          <button id="btn-refresh-cc" class="btn btn-secondary btn-sm" type="button">Refresh Health</button>
+        </div>
+        <div id="cc-grid" class="stats-grid"></div>
+        <div class="card mt-16">
+          <div class="card-header"><h3>Recent Application Errors</h3></div>
+          <div id="cc-errors-list" class="mini-list">No errors recorded.</div>
+        </div>
+      </section>
+
+      <!-- Matches -->
+      <section id="sec-matches" class="admin-sec hidden">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h2>Create Match</h2></div>
+            <form id="create-match-form" class="stack-form">
+              <label>Match ID <input id="cm-id" type="text" placeholder="ind-eng-1" required /></label>
+              <label>Title <input id="cm-title" type="text" placeholder="India vs England · 1st T20I" required /></label>
+              <label>Venue <input id="cm-venue" type="text" placeholder="Eden Gardens, Kolkata" required /></label>
+              <div class="grid-2">
+                <label>Team A <input id="cm-ta" type="text" value="India" required /></label>
+                <label>Short A <input id="cm-tas" type="text" value="IND" required /></label>
+              </div>
+              <div class="grid-2">
+                <label>Team B <input id="cm-tb" type="text" value="England" required /></label>
+                <label>Short B <input id="cm-tbs" type="text" value="ENG" required /></label>
+              </div>
+              <div class="grid-2">
+                <label>Total Overs <input id="cm-overs" type="number" min="1" max="50" value="20" required /></label>
+                <label>Status
+                  <select id="cm-status">
+                    <option value="live">Live</option>
+                    <option value="upcoming">Upcoming</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </label>
+              </div>
+              <button class="btn btn-primary" type="submit">Create Match</button>
+              <div id="cm-feedback" class="feedback-msg"></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h2>Matches &amp; Simulator</h2></div>
+            <div id="admin-matches-list" class="mini-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section id="sec-users" class="admin-sec hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>User Management</h2>
+            <div style="display:flex;gap:8px">
+              <input id="admin-user-search" type="text" placeholder="Search username or email..." />
+              <button id="btn-search-users" class="btn btn-secondary btn-sm" type="button">Search</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Username</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+          <div id="admin-users-feedback" class="feedback-msg"></div>
+        </div>
+      </section>
+
+      <!-- Moderation -->
+      <section id="sec-moderation" class="admin-sec hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>Chat Moderation</h2>
+            <button id="btn-refresh-chat-mod" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+          </div>
+          <div id="admin-chat-list" class="mini-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/admin.js"></script>
+</body>
+</html>
