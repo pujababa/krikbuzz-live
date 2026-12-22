@@ -18,6 +18,7 @@ from app.schemas import (
     AskRequest,
     AskResponse,
     BallEvent,
+    BallsResponse,
     ChatCreate,
     ChatMessageResponse,
     FavouriteResponse,
@@ -217,7 +218,7 @@ def get_match_analytics(
     return compute_match_analytics(match, balls, innings=innings)
 
 
-@router.get("/{match_id}/balls", response_model=list[BallEvent])
+@router.get("/{match_id}/balls", response_model=BallsResponse)
 def get_match_balls(
     match_id: str,
     since: int = Query(default=0, ge=0),
@@ -232,7 +233,7 @@ def get_match_balls(
             .order_by(Ball.seq.asc())
         )
     )
-    return [ball_to_event(b) for b in balls]
+    return BallsResponse(balls=[ball_to_event(b) for b in balls])
 
 
 @router.post("/{match_id}/predictions", response_model=PredictionResponse, status_code=status.HTTP_201_CREATED)
@@ -249,13 +250,21 @@ def create_prediction(
             detail=f"Over number cannot exceed {match.total_overs}",
         )
 
+    target_innings = payload.innings or match.current_innings
+    if target_innings < match.current_innings:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Predictions for innings {target_innings} are locked because the innings has already completed.",
+        )
+
     balls = _get_match_balls(db, match_id)
     state = compute_match_state(match, balls, simulator_running=is_simulator_running(match_id))
     completed_overs = state.legal_balls // 6
 
-    # Lock predictions once an over has started
-    if payload.over_number <= completed_overs or (
-        payload.over_number == state.current_over_number and state.current_over_started
+    # Lock predictions once an over has started in the active innings
+    if target_innings == match.current_innings and (
+        payload.over_number <= completed_overs
+        or (payload.over_number == state.current_over_number and state.current_over_started)
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -266,18 +275,20 @@ def create_prediction(
         select(Prediction).where(
             Prediction.match_id == match_id,
             Prediction.user_id == current_user.id,
+            Prediction.innings == target_innings,
             Prediction.over_number == payload.over_number,
         )
     )
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"You have already submitted a prediction for over {payload.over_number}.",
+            detail=f"You have already submitted a prediction for innings {target_innings}, over {payload.over_number}.",
         )
 
     pred = Prediction(
         match_id=match_id,
         user_id=current_user.id,
+        innings=target_innings,
         over_number=payload.over_number,
         bucket=payload.bucket,
     )

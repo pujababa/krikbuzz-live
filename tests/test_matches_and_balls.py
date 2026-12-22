@@ -5,12 +5,14 @@ def test_matches_and_balls_since(client, fan_token):
     data = matches.json()
     assert any(m["id"] == "demo" for m in data)
 
-    all_balls = client.get("/api/matches/demo/balls?since=0", headers=headers).json()
+    all_balls_payload = client.get("/api/matches/demo/balls?since=0", headers=headers).json()
+    assert isinstance(all_balls_payload, dict) and "balls" in all_balls_payload
+    all_balls = all_balls_payload["balls"]
     assert len(all_balls) == 7
     assert [b["seq"] for b in all_balls] == [1, 2, 3, 4, 5, 6, 7]
     assert all(b["type"] == "ball" for b in all_balls)
 
-    missed = client.get("/api/matches/demo/balls?since=4", headers=headers).json()
+    missed = client.get("/api/matches/demo/balls?since=4", headers=headers).json()["balls"]
     assert [b["seq"] for b in missed] == [5, 6, 7]
 
 

@@ -50,6 +50,7 @@ async def run_load_test(num_clients: int = 50) -> dict:
         env["DATABASE_URL"] = f"sqlite:///{db_path.as_posix()}"
         env["REDIS_URL"] = ""
         env["GEMINI_API_KEY"] = ""
+        env["AUTO_START_DEMO_SIMULATOR"] = "false"
 
         proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
@@ -70,7 +71,7 @@ async def run_load_test(num_clients: int = 50) -> dict:
                 token = login.json()["access_token"]
                 headers = {"Authorization": f"Bearer {token}"}
 
-                initial_balls = (await http.get("/api/matches/demo/balls?since=0", headers=headers)).json()
+                initial_balls = (await http.get("/api/matches/demo/balls?since=0", headers=headers)).json()["balls"]
                 start_seq = initial_balls[-1]["seq"] if initial_balls else 0
 
                 received_by_client: dict[int, list[int]] = {i: [] for i in range(num_clients)}

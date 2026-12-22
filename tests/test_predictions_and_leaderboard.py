@@ -97,7 +97,6 @@ def test_prediction_bucket_boundaries():
     assert score_prediction("0-5", 5) == 10
     assert score_prediction("0-5", 6) == 3
     assert score_prediction("0-5", 11) == 0
-
     assert score_prediction("6-10", 5) == 3
     assert score_prediction("6-10", 6) == 10
     assert score_prediction("6-10", 10) == 10
@@ -107,3 +106,43 @@ def test_prediction_bucket_boundaries():
     assert score_prediction("11+", 24) == 10
     assert score_prediction("11+", 10) == 3
     assert score_prediction("11+", 5) == 0
+
+
+def test_predictions_same_over_across_different_innings(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Predict innings 1, over 2
+    p1 = client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 1, "over_number": 2, "bucket": "6-10"},
+        headers=fan_headers,
+    )
+    assert p1.status_code == 201
+    assert p1.json()["innings"] == 1
+
+    # Same user can also predict innings 2, over 2 without conflicting
+    p2 = client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 2, "over_number": 2, "bucket": "11-15"},
+        headers=fan_headers,
+    )
+    assert p2.status_code == 201
+    assert p2.json()["innings"] == 2
+
+    # Duplicate innings 2, over 2 still blocked with 409
+    dup = client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 2, "over_number": 2, "bucket": "0-5"},
+        headers=fan_headers,
+    )
+    assert dup.status_code == 409
+
+    # Move match to innings 2; innings 1 predictions become locked
+    client.patch("/api/matches/demo", json={"current_innings": 2}, headers=admin_headers)
+    locked_inn1 = client.post(
+        "/api/matches/demo/predictions",
+        json={"innings": 1, "over_number": 3, "bucket": "0-5"},
+        headers=fan_headers,
+    )
+    assert locked_inn1.status_code == 400

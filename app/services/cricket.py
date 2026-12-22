@@ -702,10 +702,14 @@ def compute_match_analytics(match: Match, all_balls: list[Ball], innings: int | 
     )
 
 
-def settle_completed_over_predictions(db: Session, match_id: str, over_number: int) -> None:
+def settle_completed_over_predictions(db: Session, match_id: str, over_number: int, innings: int = 1) -> None:
     over_balls = list(
         db.scalars(
-            select(Ball).where(Ball.match_id == match_id, Ball.over_number == over_number)
+            select(Ball).where(
+                Ball.match_id == match_id,
+                Ball.innings == innings,
+                Ball.over_number == over_number,
+            )
         )
     )
     actual_runs = sum(b.runs_off_bat + b.extras for b in over_balls)
@@ -713,6 +717,7 @@ def settle_completed_over_predictions(db: Session, match_id: str, over_number: i
         db.scalars(
             select(Prediction).where(
                 Prediction.match_id == match_id,
+                Prediction.innings == innings,
                 Prediction.over_number == over_number,
                 Prediction.points_awarded.is_(None),
             )

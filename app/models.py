@@ -95,13 +95,14 @@ class Ball(Base):
 class Prediction(Base):
     __tablename__ = "predictions"
     __table_args__ = (
-        UniqueConstraint("match_id", "user_id", "over_number", name="uq_prediction_match_user_over"),
-        Index("ix_predictions_match_over", "match_id", "over_number"),
+        UniqueConstraint("match_id", "user_id", "innings", "over_number", name="uq_prediction_match_user_innings_over"),
+        Index("ix_predictions_match_over", "match_id", "innings", "over_number"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     match_id: Mapped[str] = mapped_column(String(50), ForeignKey("matches.id", ondelete="CASCADE"), index=True, nullable=False)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    innings: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     over_number: Mapped[int] = mapped_column(Integer, nullable=False)
     bucket: Mapped[str] = mapped_column(String(20), nullable=False)
     points_awarded: Mapped[int | None] = mapped_column(Integer, nullable=True)

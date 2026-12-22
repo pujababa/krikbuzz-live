@@ -461,7 +461,8 @@ async function loadInitialMatch() {
   try {
     const detail = await apiFetch(`/api/matches/${state.matchId}`);
     state.match = detail;
-    const balls = await apiFetch(`/api/matches/${state.matchId}/balls?since=${state.lastSeq}`);
+    const ballsRes = await apiFetch(`/api/matches/${state.matchId}/balls?since=${state.lastSeq}`);
+    const balls = Array.isArray(ballsRes) ? ballsRes : (ballsRes.balls || []);
     balls.forEach(upsertBall);
     if (balls.length) {
       state.lastDeliveryAt = new Date();

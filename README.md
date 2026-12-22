@@ -33,7 +33,7 @@ The application provides **11 core fan workspaces** plus the **Krikbuzz Match In
 ## Architecture Overview
 
 - **`app/main.py`**: FastAPI application factory, lifespan startup/shutdown (DB init, demo seeding, WebSocket manager, `demo` simulator), CORS, and static/PWA route serving.
-- **`app/models.py` & `alembic/`**: Normalized SQLAlchemy ORM models (`User`, `Match`, `Ball`, `Prediction`, `ChatMessage`, `MatchFavourite`, `PlayerMatchStat`) and Alembic migrations (`0001` -> `0003`).
+- **`app/models.py` & `alembic/`**: Normalized SQLAlchemy ORM models (`User`, `Match`, `Ball`, `Prediction`, `ChatMessage`, `MatchFavourite`, `PlayerMatchStat`) and Alembic migrations (`0001` -> `0004`, including `0004_prediction_innings`).
 - **`app/services/cricket.py` & `simulator.py`**: Legal-ball over math (`0.1`–`0.5`, `1.0`), wides/no-balls handling, monotonic `seq` generation, prediction settlement, and always-live `demo` match loop.
 - **`app/services/ws_manager.py` & `app/routers/ws.py`**: Ordered missed-ball replay (`?since={seq}`) before live delivery, plus optional Redis Pub/Sub fan-out with automatic in-memory fallback.
 - **`app/services/ai.py`**: Non-blocking Gemini integration with timeouts, bounded retry, and deterministic database-grounded fallbacks.
@@ -51,6 +51,14 @@ uvicorn app.main:app --reload
 ```
 
 Open `http://127.0.0.1:8000` (Fan Match Centre) or `http://127.0.0.1:8000/admin` (Admin Control Centre).
+
+**Local Demo Credentials** *(seeded only outside production, i.e., when `ENVIRONMENT` is not `production`)*:
+- Fan: `fan_demo` / `fan123`
+- Admin: `admin` / `admin123`
+
+**AI Usage & Fallback**:
+- When `GEMINI_API_KEY` is configured on the server, live commentary, moderation, `Ask the Match`, match summaries, player analysis, and match reports use the Google Gemini API (`GEMINI_MODEL`) grounded in persisted database statistics.
+- When `GEMINI_API_KEY` is not configured or the Gemini API is unavailable, all AI endpoints automatically fall back to deterministic database-grounded responses (`source: "match_data"`) without inventing statistics or blocking live ball delivery.
 
 ## Environment Variables
 
@@ -80,7 +88,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 ## Testing Instructions
 
 ```powershell
-# Run full backend & integration suite (45 tests)
+# Run full backend & integration suite (48 tests)
 pytest -v
 
 # Run 50-client WebSocket load test against a running server
@@ -88,8 +96,8 @@ python tests/load_test_websocket.py
 ```
 
 Latest verified local test runs:
-- **Pytest**: **45 passed, 0 failed** (`pytest -v`)
-- **50-Client WebSocket Load Test**: 50 concurrent clients, 300/300 deliveries received, 0 missing, 0 duplicates, 0 out-of-order, average latency `24.61 ms`, P95 `33.33 ms`, max `33.98 ms`.
+- **Pytest**: **48 passed, 0 failed** (`pytest -v`)
+- **Authenticated 50-Client WebSocket Load Test**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
 
 ## Deployment on Render
 

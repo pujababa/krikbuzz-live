@@ -213,7 +213,7 @@ async def _deliver_next_ball_locked(db: Session, match_id: str, custom: Simulate
 
     # Settle predictions if an over just completed
     if d["is_legal"] and new_legal_total % 6 == 0:
-        settle_completed_over_predictions(db, match_id, over_number)
+        settle_completed_over_predictions(db, match_id, over_number, innings=match.current_innings)
 
     # Keep normalized PlayerMatchStat table up to date
     sync_player_match_stats(db, match_id)

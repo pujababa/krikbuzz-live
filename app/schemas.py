@@ -74,6 +74,10 @@ class BallEvent(BaseModel):
     created_at: datetime
 
 
+class BallsResponse(BaseModel):
+    balls: list[BallEvent]
+
+
 class BatterStat(BaseModel):
     name: str
     runs: int
@@ -136,6 +140,7 @@ PredictionBucket = Literal["0-5", "6-10", "11-15", "16+", "11+"]
 
 
 class PredictionCreate(BaseModel):
+    innings: int | None = Field(default=None, ge=1, le=2)
     over_number: int = Field(..., ge=1, le=50)
     bucket: PredictionBucket
 
@@ -146,6 +151,7 @@ class PredictionResponse(BaseModel):
     id: int
     match_id: str
     user_id: int
+    innings: int = 1
     over_number: int
     bucket: str
     points_awarded: int | None = None
