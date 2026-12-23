@@ -217,3 +217,49 @@ def test_prediction_locks_on_wide_start_and_zero_point_leaderboard(client, fan_t
     assert lb[0]["total_points"] == 0
     assert lb[0]["exact_hits"] == 0
     assert lb[0]["adjacent_hits"] == 0
+
+
+def test_completed_match_prediction_rejected(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Mark match completed even though future overs remain unbowled
+    patch_res = client.patch("/api/matches/demo", json={"status": "completed"}, headers=admin_headers)
+    assert patch_res.status_code == 200
+
+    res = client.post(
+        "/api/matches/demo/predictions",
+        json={"over_number": 5, "bucket": "6-10"},
+        headers=fan_headers,
+    )
+    assert res.status_code == 400
+    assert "completed" in res.json()["detail"].lower()
+
+
+def test_prediction_history_ordered_by_innings_then_over_desc(client, fan_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+
+    # Submit out-of-order predictions across innings 1 and 2
+    assert client.post("/api/matches/demo/predictions", json={"innings": 1, "over_number": 2, "bucket": "0-5"}, headers=fan_headers).status_code == 201
+    assert client.post("/api/matches/demo/predictions", json={"innings": 2, "over_number": 2, "bucket": "6-10"}, headers=fan_headers).status_code == 201
+    assert client.post("/api/matches/demo/predictions", json={"innings": 1, "over_number": 5, "bucket": "11+"}, headers=fan_headers).status_code == 201
+    assert client.post("/api/matches/demo/predictions", json={"innings": 2, "over_number": 4, "bucket": "6-10"}, headers=fan_headers).status_code == 201
+
+    preds = client.get("/api/matches/demo/predictions", headers=fan_headers).json()
+    assert [(p["innings"], p["over_number"]) for p in preds] == [
+        (2, 4),
+        (2, 2),
+        (1, 5),
+        (1, 2),
+    ]
+
+
+def test_prediction_endpoints_require_authentication(client):
+    post_res = client.post(
+        "/api/matches/demo/predictions",
+        json={"over_number": 2, "bucket": "6-10"},
+    )
+    assert post_res.status_code == 401
+
+    get_res = client.get("/api/matches/demo/predictions")
+    assert get_res.status_code == 401

@@ -244,6 +244,11 @@ def create_prediction(
     db: Session = Depends(get_db),
 ):
     match = _get_match_or_404(db, match_id)
+    if match.status == "completed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Predictions are locked because the match has already completed.",
+        )
     if payload.over_number > match.total_overs:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -299,7 +304,7 @@ def create_prediction(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Only one prediction per user per over is allowed.",
+            detail=f"Only one prediction per user per innings per over is allowed (innings {target_innings}, over {payload.over_number}).",
         ) from exc
 
     db.refresh(pred)
@@ -317,7 +322,7 @@ def list_my_predictions(
         db.scalars(
             select(Prediction)
             .where(Prediction.match_id == match_id, Prediction.user_id == current_user.id)
-            .order_by(Prediction.over_number.desc())
+            .order_by(Prediction.innings.desc(), Prediction.over_number.desc())
         )
     )
     return [PredictionResponse.model_validate(p) for p in preds]
