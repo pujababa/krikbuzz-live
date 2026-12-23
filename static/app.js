@@ -568,23 +568,9 @@ async function refreshFavourites() {
             .join("")
         : `<div class="muted-text">No favourite matches saved yet.</div>`;
     }
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
-    }
-  } catch {
-    // ignore
+  } catch (err) {
+    const el = $("favourites-list");
+    if (el) el.innerHTML = `<div class="feedback-err">${escapeHtml(err?.message || "Unable to load favourite matches.")}</div>`;
   }
 }
 
@@ -626,23 +612,10 @@ async function refreshProfile() {
           )
           .join("")
       : `<div class="muted-text">Submit predictions or chat to unlock achievement badges!</div>`;
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
-    }
-  } catch {
-    // ignore
+  } catch (err) {
+    const msg = escapeHtml(err?.message || "Unable to load your profile.");
+    if (summaryEl) summaryEl.innerHTML = `<div class="feedback-err">${msg}</div>`;
+    if (badgesEl) badgesEl.innerHTML = `<div class="feedback-err">${msg}</div>`;
   }
 }
 
@@ -665,23 +638,11 @@ async function refreshGlobalLeaderboard() {
           )
           .join("")
       : `<tr><td colspan="5" class="muted-text">No global predictions yet.</td></tr>`;
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
+  } catch (err) {
+    const tbody = $("global-leaderboard-body");
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" class="feedback-err">${escapeHtml(err?.message || "Unable to load global leaderboard.")}</td></tr>`;
     }
-  } catch {
-    // ignore
   }
 }
 
@@ -1133,23 +1094,12 @@ async function refreshLeaderboard() {
           .map((e) => `<div class="mini-row"><span>#${e.rank} ${escapeHtml(e.username)}</span><strong>${e.total_points} pts</strong></div>`)
           .join("")
       : `<div class="muted-text">Be the first to predict an over!</div>`;
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
-    }
-  } catch {
-    // ignore transient errors
+  } catch (err) {
+    const msg = escapeHtml(err?.message || "Unable to load leaderboard.");
+    const tbody = $("leaderboard-table-body");
+    const mini = $("mini-leaderboard");
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="feedback-err">${msg}</td></tr>`;
+    if (mini) mini.innerHTML = `<div class="feedback-err">${msg}</div>`;
   }
 }
 
@@ -1166,7 +1116,7 @@ async function refreshMyPredictions() {
           .map(
             (p) => `
           <div class="mini-row">
-            <span>Over ${p.over_number} · <strong>${escapeHtml(p.bucket)}</strong></span>
+            <span>Inn ${p.innings ?? 1} · Over ${p.over_number} · <strong>${escapeHtml(p.bucket)}</strong></span>
             <span>${p.points_awarded !== null ? `${p.points_awarded} pts (actual: ${p.actual_runs})` : "Pending"}</span>
           </div>`
           )
@@ -1182,23 +1132,13 @@ async function refreshMyPredictions() {
         }
       }
     });
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
+  } catch (err) {
+    const msg = escapeHtml(err?.message || "Unable to load your predictions.");
+    const listEl = $("my-predictions-list");
+    if (listEl) listEl.innerHTML = `<div class="feedback-err">${msg}</div>`;
+    if ($("profile-predictions-list")) {
+      $("profile-predictions-list").innerHTML = `<div class="feedback-err">${msg}</div>`;
     }
-  } catch {
-    // ignore
   }
 }
 
@@ -1219,23 +1159,11 @@ async function loadChatHistory() {
     box.innerHTML = "";
     msgs.forEach(appendChatBubble);
     syncMiniChat();
-    const dir = $("all-matches-directory");
-    if (dir) {
-      dir.innerHTML = matches
-        .map(
-          (m) => `<div class="mini-row"><span><strong>${escapeHtml(m.title)}</strong> (${escapeHtml(m.status)})</span><button type="button" class="btn btn-secondary btn-sm dir-open-match" data-match-id="${escapeHtml(m.id)}">Open</button></div>`
-        )
-        .join("");
-      dir.querySelectorAll(".dir-open-match").forEach((b) => {
-        b.addEventListener("click", () => {
-          const pill = list.querySelector(`.match-pill[data-match-id="${b.dataset.matchId}"]`);
-          if (pill) pill.click();
-          activateTab("live");
-        });
-      });
-    }
-  } catch {
-    // ignore
+  } catch (err) {
+    const msg = escapeHtml(err?.message || "Unable to load fan chat messages.");
+    const box = $("chat-messages");
+    if (box) box.innerHTML = `<div class="feedback-err">${msg}</div>`;
+    setFeedback($("chat-msg-feedback"), err?.message || "Unable to load fan chat messages.", true);
   }
 }
 
