@@ -263,3 +263,135 @@ def test_prediction_endpoints_require_authentication(client):
 
     get_res = client.get("/api/matches/demo/predictions")
     assert get_res.status_code == 401
+
+
+def test_per_match_leaderboard_excludes_inactive_users(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    fan2 = client.post(
+        "/api/auth/signup",
+        json={
+            "username": "inactive_fan",
+            "email": "inactive_fan@example.com",
+            "password": "password123",
+            "role": "fan",
+        },
+    ).json()
+    fan2_headers = {"Authorization": f"Bearer {fan2['access_token']}"}
+    fan2_id = fan2["user"]["id"]
+
+    # Both fans submit predictions for over 2 and settle it (6 dot balls -> 0-5)
+    assert (
+        client.post(
+            "/api/matches/demo/predictions",
+            json={"over_number": 2, "bucket": "0-5"},
+            headers=fan_headers,
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/matches/demo/predictions",
+            json={"over_number": 2, "bucket": "0-5"},
+            headers=fan2_headers,
+        ).status_code
+        == 201
+    )
+    for _ in range(6):
+        client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 0},
+            headers=admin_headers,
+        )
+
+    # Both appear initially on per-match leaderboard
+    lb_before = client.get("/api/matches/demo/leaderboard", headers=fan_headers).json()
+    assert {row["username"] for row in lb_before} == {"fan_test", "inactive_fan"}
+
+    # Deactivate fan2 as admin
+    deact = client.patch(
+        f"/api/admin/users/{fan2_id}",
+        json={"is_active": False},
+        headers=admin_headers,
+    )
+    assert deact.status_code == 200
+
+    # Per-match leaderboard now excludes inactive_fan, matching global leaderboard
+    lb_after = client.get("/api/matches/demo/leaderboard", headers=fan_headers).json()
+    assert [row["username"] for row in lb_after] == ["fan_test"]
+    assert lb_after[0]["rank"] == 1
+
+    global_lb = client.get("/api/leaderboard/global", headers=fan_headers).json()
+    assert [row["username"] for row in global_lb["items"]] == ["fan_test"]
+
+
+def test_global_leaderboard_aggregates_across_multiple_matches(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Exact hit in demo match over 2 (6 dot balls = 0 runs -> "0-5" = 10 pts)
+    assert (
+        client.post(
+            "/api/matches/demo/predictions",
+            json={"over_number": 2, "bucket": "0-5"},
+            headers=fan_headers,
+        ).status_code
+        == 201
+    )
+    for _ in range(6):
+        client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 0},
+            headers=admin_headers,
+        )
+
+    # Create a second match
+    cm = client.post(
+        "/api/matches",
+        json={
+            "id": "match-two",
+            "title": "Australia vs England",
+            "venue": "MCG",
+            "team_a": "Australia",
+            "team_a_short": "AUS",
+            "team_b": "England",
+            "team_b_short": "ENG",
+            "batting_team": "Australia",
+            "bowling_team": "England",
+            "total_overs": 20,
+            "status": "live",
+        },
+        headers=admin_headers,
+    )
+    assert cm.status_code == 201
+
+    # Adjacent hit in match-two over 1 (6 singles = 6 runs -> predicted "0-5" = 3 pts)
+    assert (
+        client.post(
+            "/api/matches/match-two/predictions",
+            json={"over_number": 1, "bucket": "0-5"},
+            headers=fan_headers,
+        ).status_code
+        == 201
+    )
+    for _ in range(6):
+        client.post(
+            "/api/matches/match-two/simulate",
+            json={"action": "custom", "runs_off_bat": 1},
+            headers=admin_headers,
+        )
+
+    # Per-match leaderboards remain isolated
+    demo_lb = client.get("/api/matches/demo/leaderboard", headers=fan_headers).json()
+    m2_lb = client.get("/api/matches/match-two/leaderboard", headers=fan_headers).json()
+    assert demo_lb[0]["total_points"] == 10
+    assert m2_lb[0]["total_points"] == 3
+
+    # Global leaderboard sums across both matches
+    global_lb = client.get("/api/leaderboard/global", headers=fan_headers).json()
+    row = next(r for r in global_lb["items"] if r["username"] == "fan_test")
+    assert row["total_points"] == 13
+    assert row["predictions_count"] == 2
+    assert row["exact_hits"] == 1
+    assert row["adjacent_hits"] == 1

@@ -345,7 +345,7 @@ def get_leaderboard(
             func.coalesce(func.sum(case((Prediction.points_awarded == 3, 1), else_=0)), 0).label("adjacent_hits"),
         )
         .join(Prediction, Prediction.user_id == User.id)
-        .where(Prediction.match_id == match_id)
+        .where(Prediction.match_id == match_id, User.is_active.is_(True))
         .group_by(User.id, User.username)
         .order_by(func.coalesce(func.sum(Prediction.points_awarded), 0).desc(), User.username.asc())
     ).all()
