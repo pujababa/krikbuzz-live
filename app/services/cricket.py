@@ -1,9 +1,14 @@
 from collections import defaultdict
-from sqlalchemy import select
+import hashlib
+import logging
+import re
+from sqlalchemy import Column, String, Table, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.database import Base
 from app.models import Ball, Match, Prediction, User
-from app.auth import hash_password
+from app.auth import hash_password, verify_password
 from app.config import get_settings
 from app.schemas import (
     BallEvent,
@@ -27,6 +32,15 @@ from app.schemas import (
 )
 
 PREDICTION_BUCKETS = ["0-5", "6-10", "11-15", "16+"]
+logger = logging.getLogger(__name__)
+_RESET_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
+
+_BOOTSTRAP_RESET_MARKERS = Table(
+    "admin_bootstrap_resets",
+    Base.metadata,
+    Column("token_hash", String(64), primary_key=True),
+    extend_existing=True,
+)
 
 TEAM_A_LINEUP = [
     "Rohit Sharma",
@@ -753,15 +767,89 @@ def ensure_demo_seed(db: Session) -> None:
                 )
             )
     elif settings.admin_bootstrap_password:
-        if not db.scalar(select(User).where(User.role == "admin")):
-            db.add(
-                User(
-                    username="admin",
-                    email="admin@krikbuzz.live",
-                    password_hash=hash_password(settings.admin_bootstrap_password),
-                    role="admin",
-                )
+        pw = settings.admin_bootstrap_password
+        reset_token = settings.admin_bootstrap_reset_token.strip()
+        if len(pw) < 8:
+            logger.warning("ADMIN_BOOTSTRAP_PASSWORD ignored: must be at least 8 characters.")
+        else:
+            admins = list(
+                db.scalars(select(User).where(User.role == "admin").order_by(User.id.asc()))
             )
+            if len(admins) == 0:
+                conflict = db.scalar(
+                    select(User).where(
+                        or_(User.username == "admin", User.email == "admin@krikbuzz.live")
+                    )
+                )
+                if conflict is not None:
+                    logger.warning(
+                        "Bootstrap admin creation aborted: username 'admin' or email "
+                        "'admin@krikbuzz.live' is already used by a non-admin account (id=%s).",
+                        conflict.id,
+                    )
+                else:
+                    try:
+                        admin = User(
+                            username="admin",
+                            email="admin@krikbuzz.live",
+                            password_hash=hash_password(pw),
+                            role="admin",
+                            is_active=True,
+                        )
+                        db.add(admin)
+                        db.commit()
+                        logger.info("Bootstrap admin created (id=%s, username=%s).", admin.id, admin.username)
+                    except IntegrityError:
+                        db.rollback()
+                        if db.scalar(select(User.id).where(User.role == "admin").limit(1)) is not None:
+                            logger.info("Bootstrap admin creation skipped due to concurrent insert.")
+                        else:
+                            raise
+                    except Exception:
+                        db.rollback()
+                        raise
+            elif len(admins) == 1 and reset_token:
+                if not _RESET_TOKEN_PATTERN.match(reset_token):
+                    logger.warning(
+                        "ADMIN_BOOTSTRAP_RESET_TOKEN ignored: must be 32-256 URL-safe/hex characters."
+                    )
+                else:
+                    token_hash = hashlib.sha256(reset_token.encode("utf-8")).hexdigest()
+                    already_used = db.execute(
+                        select(_BOOTSTRAP_RESET_MARKERS.c.token_hash).where(
+                            _BOOTSTRAP_RESET_MARKERS.c.token_hash == token_hash
+                        )
+                    ).first()
+                    if already_used is not None:
+                        logger.info("ADMIN_BOOTSTRAP_RESET_TOKEN skipped: token already consumed.")
+                    else:
+                        admin = admins[0]
+                        try:
+                            if not verify_password(pw, admin.password_hash) or not admin.is_active:
+                                admin.password_hash = hash_password(pw)
+                                admin.is_active = True
+                            db.execute(_BOOTSTRAP_RESET_MARKERS.insert().values(token_hash=token_hash))
+                            db.commit()
+                            logger.info("Bootstrap admin reset applied once (id=%s, username=%s).", admin.id, admin.username)
+                        except IntegrityError:
+                            db.rollback()
+                            token_exists = db.execute(
+                                select(_BOOTSTRAP_RESET_MARKERS.c.token_hash).where(
+                                    _BOOTSTRAP_RESET_MARKERS.c.token_hash == token_hash
+                                )
+                            ).first()
+                            if token_exists is not None:
+                                logger.info("ADMIN_BOOTSTRAP_RESET_TOKEN skipped due to concurrent execution.")
+                            else:
+                                raise
+                        except Exception:
+                            db.rollback()
+                            raise
+            elif len(admins) > 1 and reset_token:
+                logger.warning(
+                    "ADMIN_BOOTSTRAP_RESET_TOKEN aborted: found %d admin accounts; manual review required.",
+                    len(admins),
+                )
 
     match = db.get(Match, "demo")
     if match is None:

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     cors_origins: str = "*"
     admin_bootstrap_password: str = ""
+    admin_bootstrap_reset_token: str = ""
     auto_start_demo_simulator: bool = True
 
     model_config = SettingsConfigDict(
