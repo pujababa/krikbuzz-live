@@ -216,3 +216,85 @@ def test_ask_summary_and_moderation_with_configured_gemini_and_malformed_json(cl
     monkeypatch.setattr(ai_service, "_call_gemini", allow_gemini)
     allowed_chat = client.post("/api/matches/demo/chat", json={"message": "Great batting!"}, headers=headers)
     assert allowed_chat.status_code == 201
+
+
+def test_unexpected_gemini_exception_persists_and_broadcasts_fallback_commentary(
+    client, admin_token, test_db_engine, monkeypatch
+):
+    from sqlalchemy.orm import sessionmaker
+    from app.models import Ball
+
+    async def boom_gemini(*_args, **_kwargs):
+        raise RuntimeError("Unexpected Gemini crash")
+
+    broadcast_events = []
+
+    async def fake_broadcast(match_id, payload):
+        broadcast_events.append((match_id, payload))
+
+    monkeypatch.setattr(ai_service, "_call_gemini", boom_gemini)
+    monkeypatch.setattr(ai_service.ws_manager, "broadcast", fake_broadcast)
+
+    sim_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 4, "commentary": "Crisp drive!"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert sim_res.status_code == 200
+    ball_id = sim_res.json()["ball"]["id"]
+    broadcast_events.clear()
+
+    asyncio.run(ai_service.generate_ai_commentary_task(ball_id, "demo"))
+
+    Session = sessionmaker(bind=test_db_engine)
+    db = Session()
+    try:
+        ball = db.get(Ball, ball_id)
+        assert ball is not None
+        assert ball.ai_commentary is not None
+        assert ball.ai_commentary.startswith("AI Insight:")
+        expected = ball.ai_commentary
+    finally:
+        db.close()
+
+    assert len(broadcast_events) == 1
+    assert broadcast_events[0][0] == "demo"
+    assert broadcast_events[0][1]["type"] == "commentary_update"
+    assert broadcast_events[0][1]["ball_id"] == ball_id
+    assert broadcast_events[0][1]["ai_commentary"] == expected
+
+
+def test_ask_the_match_word_boundary_keyword_matching(client, fan_token):
+    headers = {"Authorization": f"Bearer {fan_token}"}
+
+    # Substring traps must NOT falsely match "out", "rr", or "rain"
+    for trap_q in (
+        "Tell me about this game without guessing",
+        "What is happening without a break",
+        "Describe the current situation",
+        "Use your brain here",
+        "When does the train leave?",
+    ):
+        res = client.post("/api/matches/demo/ask", json={"question": trap_q}, headers=headers)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["grounded"] is True
+        assert body["answered"] is False, f"Unexpected match for: {trap_q}"
+        assert "not available in the match database" not in body["answer"]
+
+    # Standalone keywords still match correctly
+    out_res = client.post("/api/matches/demo/ask", json={"question": "Is anyone out yet?"}, headers=headers)
+    assert out_res.status_code == 200
+    assert out_res.json()["answered"] is True
+    assert "wickets" in out_res.json()["answer"].lower()
+
+    rr_res = client.post("/api/matches/demo/ask", json={"question": "What is the RR?"}, headers=headers)
+    assert rr_res.status_code == 200
+    assert rr_res.json()["answered"] is True
+    assert "run rate" in rr_res.json()["answer"].lower()
+
+    # Unsupported standalone keyword remains refused
+    rain_res = client.post("/api/matches/demo/ask", json={"question": "Will it rain later?"}, headers=headers)
+    assert rain_res.status_code == 200
+    assert rain_res.json()["answered"] is False
+    assert "not available in the match database" in rain_res.json()["answer"].lower()

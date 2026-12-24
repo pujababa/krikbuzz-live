@@ -62,6 +62,10 @@ UNANSWERABLE_TOPICS = (
 )
 
 
+def _has_keyword(text: str, keywords: tuple[str, ...]) -> bool:
+    return any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", text, re.IGNORECASE) for k in keywords)
+
+
 async def _call_gemini(
     prompt: str,
     system_instruction: str = "",
@@ -171,12 +175,15 @@ async def generate_ai_commentary_task(ball_id: int, match_id: str) -> None:
             f"Runs off bat: {ball.runs_off_bat}, Extras: {ball.extras} ({ball.extra_type or 'none'}), "
             f"Wicket: {ball.is_wicket} ({ball.wicket_type or 'none'}), Base note: {ball.commentary}"
         )
-        ai_text = await _call_gemini(
-            prompt=prompt,
-            system_instruction="You are an expert live cricket TV commentator. Use only the provided ball data. Never invent other stats.",
-            timeout=6.0,
-            max_tokens=100,
-        )
+        try:
+            ai_text = await _call_gemini(
+                prompt=prompt,
+                system_instruction="You are an expert live cricket TV commentator. Use only the provided ball data. Never invent other stats.",
+                timeout=6.0,
+                max_tokens=100,
+            )
+        except Exception:
+            ai_text = None
         if not ai_text:
             ai_text = _build_fallback_ai_commentary(ball)
 
@@ -193,8 +200,6 @@ async def generate_ai_commentary_task(ball_id: int, match_id: str) -> None:
                 "ai_commentary": ai_text,
             },
         )
-    except Exception:
-        return
     finally:
         db.close()
 
@@ -450,7 +455,7 @@ def _grounded_fallback_answer(
 ) -> AskResponse:
     q = question.lower().strip()
 
-    if any(topic in q for topic in UNANSWERABLE_TOPICS):
+    if _has_keyword(q, UNANSWERABLE_TOPICS):
         return AskResponse(
             answer="I can only answer questions using recorded match data (scores, batters, bowlers, partnerships, wickets, and deliveries). That information is not available in the match database.",
             grounded=True,
@@ -458,7 +463,7 @@ def _grounded_fallback_answer(
             source="match_data",
         )
 
-    if any(k in q for k in ("partnership", "stand")):
+    if _has_keyword(q, ("partnership", "partnerships", "stand", "stands")):
         if not analytics.partnerships:
             return AskResponse(answer="No partnerships are recorded yet in this match.", grounded=True, answered=True)
         latest_p = analytics.partnerships[-1]
@@ -472,7 +477,7 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("fall of wicket", "fow", "wicket", "dismiss", "out")):
+    if _has_keyword(q, ("fall of wicket", "fall of wickets", "fow", "wicket", "wickets", "dismiss", "dismissed", "dismissal", "out")):
         if not analytics.fall_of_wickets:
             return AskResponse(
                 answer=f"No wickets have fallen yet; {detail.batting_team} are {detail.runs}/{detail.wickets} in {detail.overs} overs.",
@@ -486,7 +491,7 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("win prob", "probability", "win %", "chance")):
+    if _has_keyword(q, ("win prob", "win probability", "probability", "win %", "chance", "chances")):
         wp = analytics.win_probability
         return AskResponse(
             answer=f"Win probability: {wp.batting_team} {wp.batting_win_pct}% vs {wp.bowling_team} {wp.bowling_win_pct}% ({wp.basis}).",
@@ -494,7 +499,7 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("score", "runs", "total", "status", "how many")):
+    if _has_keyword(q, ("score", "scores", "run", "runs", "total", "status", "how many")):
         return AskResponse(
             answer=(
                 f"{detail.batting_team} are {detail.runs}/{detail.wickets} in {detail.overs} overs "
@@ -504,14 +509,14 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("run rate", "rr", "rate")):
+    if _has_keyword(q, ("run rate", "rr", "rate")):
         return AskResponse(
             answer=f"Current run rate is {detail.run_rate} runs per over ({detail.runs} runs in {detail.overs} overs).",
             grounded=True,
             answered=True,
         )
 
-    if any(k in q for k in ("top scorer", "highest", "leading", "best batter", "batsman", "batter")):
+    if _has_keyword(q, ("top scorer", "highest", "leading", "best batter", "batsman", "batsmen", "batter", "batters")):
         if not detail.batters:
             return AskResponse(answer="No batting statistics are recorded yet in this match.", grounded=True, answered=True)
         top = max(detail.batters, key=lambda b: (b.runs, -b.balls))
@@ -521,7 +526,7 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("bowler", "best bowling", "economy")):
+    if _has_keyword(q, ("bowler", "bowlers", "best bowling", "economy")):
         if not detail.bowlers:
             return AskResponse(answer="No bowling statistics are recorded yet in this match.", grounded=True, answered=True)
         top_bw = max(detail.bowlers, key=lambda bw: (bw.wickets, -bw.runs))
@@ -534,10 +539,10 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("extra", "wide", "noball", "no-ball")):
+    if _has_keyword(q, ("extra", "extras", "wide", "wides", "noball", "noballs", "no-ball", "no-balls")):
         return AskResponse(answer=f"Total extras conceded so far: {detail.extras_total}.", grounded=True, answered=True)
 
-    if any(k in q for k in ("last ball", "latest", "recent")):
+    if _has_keyword(q, ("last ball", "latest", "recent")):
         if not balls:
             return AskResponse(answer="No deliveries have been bowled yet.", grounded=True, answered=True)
         lb = balls[-1]
@@ -547,7 +552,7 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if any(k in q for k in ("who", "crease", "batting", "striker")):
+    if _has_keyword(q, ("who", "crease", "batting", "striker", "strikers")):
         active = [b for b in detail.batters if not b.is_out]
         if not active:
             return AskResponse(answer="No active batters are currently at the crease.", grounded=True, answered=True)
@@ -569,7 +574,7 @@ async def answer_match_question(
     balls: list[Ball],
 ) -> AskResponse:
     q_lower = question.lower().strip()
-    if any(topic in q_lower for topic in UNANSWERABLE_TOPICS):
+    if _has_keyword(q_lower, UNANSWERABLE_TOPICS):
         return _grounded_fallback_answer(question, detail, analytics, balls)
 
     context = _format_match_context(detail, analytics, balls)
