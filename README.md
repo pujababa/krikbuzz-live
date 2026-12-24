@@ -88,7 +88,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 ## Testing Instructions
 
 ```powershell
-# Run full backend & integration suite (61 tests)
+# Run full backend & integration suite (68 tests)
 pytest -v
 
 # Run 50-client WebSocket load test against a running server
@@ -96,7 +96,7 @@ python tests/load_test_websocket.py
 ```
 
 Latest verified local test runs:
-- **Pytest**: **61 passed, 0 failed, 0 skipped** (`pytest -v`)
+- **Pytest**: **68 passed, 0 failed, 3 warnings** (`pytest -q`)
 - **Authenticated 50-Client WebSocket Load Test**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
 
 ## Deployment on Render
