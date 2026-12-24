@@ -510,6 +510,7 @@ async function searchMatches() {
         state.selectedInnings = null;
         state.balls = [];
         state.lastSeq = 0;
+        state.wsHasConnected = false;
         if (state.ws) {
           closeWebSocketCleanly();
         }
@@ -1152,26 +1153,55 @@ function syncMiniChat() {
     : `<div class="muted-text">No fan chat messages yet. Say hello!</div>`;
 }
 
-async function loadChatHistory() {
-  try {
-    const msgs = await apiFetch(`/api/matches/${state.matchId}/chat`);
-    const box = $("chat-messages");
+async function loadChatHistory({ isReconnect = false } = {}) {
+  const box = $("chat-messages");
+  const reqMatchId = state.matchId;
+  if (box && box.dataset.matchId !== reqMatchId) {
     box.innerHTML = "";
-    msgs.forEach(appendChatBubble);
+    box.dataset.matchId = reqMatchId;
+  }
+  if (box && !isReconnect && !box.querySelector(".chat-bubble")) {
+    box.innerHTML = `<div class="muted-text chat-placeholder">Loading fan chat...</div>`;
+  }
+  try {
+    const msgs = await apiFetch(`/api/matches/${reqMatchId}/chat`);
+    if (state.matchId !== reqMatchId) return;
+    if (box) {
+      box.querySelectorAll(".chat-placeholder, .feedback-err").forEach((el) => el.remove());
+      msgs.forEach(appendChatBubble);
+      // Keep bubbles in deterministic chronological order by message ID
+      const bubbles = Array.from(box.querySelectorAll(".chat-bubble"));
+      bubbles.sort((a, b) => Number(a.dataset.msgId || 0) - Number(b.dataset.msgId || 0));
+      bubbles.forEach((b) => box.appendChild(b));
+      if (!bubbles.length) {
+        box.innerHTML = `<div class="muted-text chat-placeholder">No fan chat messages yet. Say hello!</div>`;
+      }
+    }
     syncMiniChat();
   } catch (err) {
+    if (state.matchId !== reqMatchId) return;
     const msg = escapeHtml(err?.message || "Unable to load fan chat messages.");
-    const box = $("chat-messages");
-    if (box) box.innerHTML = `<div class="feedback-err">${msg}</div>`;
+    if (box && !box.querySelector(".chat-bubble")) {
+      box.innerHTML = `<div class="feedback-err">${msg}</div>`;
+    }
     setFeedback($("chat-msg-feedback"), err?.message || "Unable to load fan chat messages.", true);
   }
 }
 
 function appendChatBubble(msg) {
   const box = $("chat-messages");
+  if (!box || !msg) return;
+  const idStr = String(msg.id ?? "");
+  if (idStr) {
+    const existing = Array.from(box.querySelectorAll(".chat-bubble")).some(
+      (el) => el.dataset.msgId === idStr
+    );
+    if (existing) return;
+  }
+  box.querySelectorAll(".chat-placeholder, .feedback-err").forEach((el) => el.remove());
   const div = document.createElement("div");
   div.className = "chat-bubble";
-  div.dataset.msgId = String(msg.id);
+  if (idStr) div.dataset.msgId = idStr;
   div.innerHTML = `<span class="chat-user">${escapeHtml(msg.username)}</span><span>${escapeHtml(msg.message)}</span>`;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
@@ -1231,12 +1261,36 @@ function connectWebSocket() {
   state.ws = ws;
 
   ws.onopen = () => {
+    const wasReconnect = Boolean(state.wsHasConnected);
+    state.wsHasConnected = true;
     state.reconnectDelay = 1000;
     updateConnectionMonitor("connected");
+    setFeedback($("chat-msg-feedback"), "");
+    if (wasReconnect) {
+      loadChatHistory({ isReconnect: true });
+    }
+  };
+
+  ws.onerror = () => {
+    updateConnectionMonitor("reconnecting");
+    setFeedback($("chat-msg-feedback"), "Live connection error. Reconnecting to chat...", true);
   };
 
   ws.onmessage = async (evt) => {
-    const data = JSON.parse(evt.data);
+    let data;
+    try {
+      data = JSON.parse(evt.data);
+    } catch {
+      setFeedback($("chat-msg-feedback"), "Received malformed live event from server.", true);
+      return;
+    }
+    if (!data || typeof data !== "object") return;
+    if (data.type === "error") {
+      const detail = data.detail || "Live server reported a connection error.";
+      updateConnectionMonitor("disconnected");
+      setFeedback($("chat-msg-feedback"), detail, true);
+      return;
+    }
     if (data.type === "ball") {
       const isNew = !state.balls.some((b) => b.seq === data.seq);
       upsertBall(data);
@@ -1269,6 +1323,10 @@ function connectWebSocket() {
     } else if (data.type === "chat_deleted" && data.id) {
       const el = document.querySelector(`.chat-bubble[data-msg-id="${data.id}"]`);
       if (el) el.remove();
+      const box = $("chat-messages");
+      if (box && !box.querySelector(".chat-bubble")) {
+        box.innerHTML = `<div class="muted-text chat-placeholder">No fan chat messages yet. Say hello!</div>`;
+      }
       syncMiniChat();
     }
   };
