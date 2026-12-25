@@ -58,7 +58,7 @@ async function apiFetch(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs || 10000);
   try {
-    const resp = await fetch(path, { ...options, headers, signal: controller.signal });
+    const resp = await fetch(path, { cache: "no-store", ...options, headers, signal: controller.signal });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       if (resp.status === 401 && !state.isOffline) {
@@ -1534,6 +1534,20 @@ function aiSourceLabel(source) {
   return source === "gemini_match_data" ? "Gemini AI (Grounded)" : "Match Data (Fallback)";
 }
 
+function formatAskSnapshotMeta(res) {
+  const parts = [];
+  if (typeof res?.snapshot_seq === "number") {
+    parts.push(`Seq #${res.snapshot_seq}`);
+  }
+  if (res?.snapshot_at) {
+    const dt = new Date(res.snapshot_at);
+    if (!Number.isNaN(dt.getTime())) {
+      parts.push(dt.toLocaleTimeString());
+    }
+  }
+  return parts.join(" · ");
+}
+
 // Ask the Match & AI Insights
 $("btn-gen-tactical")?.addEventListener("click", async () => {
   const out = $("ai-tactical-output");
@@ -1650,8 +1664,9 @@ async function submitAsk(question) {
       body: JSON.stringify({ question }),
     });
     pending.className = "ask-item";
+    const snapMeta = formatAskSnapshotMeta(res);
     pending.innerHTML = `
-      <div class="ask-q">Q: ${escapeHtml(question)} <span class="pill-subtle">${escapeHtml(aiSourceLabel(res.source))}</span></div>
+      <div class="ask-q">Q: ${escapeHtml(question)} <span class="pill-subtle">${escapeHtml(aiSourceLabel(res.source))}</span>${snapMeta ? ` <span class="pill-subtle">${escapeHtml(snapMeta)}</span>` : ""}</div>
       <div>${escapeHtml(res.answer)}</div>
       ${res.answered === false ? `<div class="muted-text" style="margin-top:4px;font-size:0.75rem">Out of scope for stored match data</div>` : ""}
     `;
@@ -1682,7 +1697,8 @@ $("live-ask-form")?.addEventListener("submit", async (e) => {
       method: "POST",
       body: JSON.stringify({ question: q }),
     });
-    ansBox.innerHTML = `<strong>${escapeHtml(aiSourceLabel(res.source))}:</strong> ${escapeHtml(res.answer)}`;
+    const snapMeta = formatAskSnapshotMeta(res);
+    ansBox.innerHTML = `<strong>${escapeHtml(aiSourceLabel(res.source))}${snapMeta ? ` (${escapeHtml(snapMeta)})` : ""}:</strong> ${escapeHtml(res.answer)}`;
     input.value = "";
   } catch (err) {
     ansBox.textContent = err.message;

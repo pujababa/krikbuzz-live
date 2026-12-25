@@ -348,6 +348,7 @@ def test_production_bootstrap_reset_rolls_back_password_and_marker_on_db_failure
 
 
 def test_production_bootstrap_concurrent_startup_consumes_token_once(tmp_path, monkeypatch):
+    import threading
     import app.services.cricket as cricket_mod
 
     _, engine, Session = _make_prod_session(tmp_path)
@@ -377,9 +378,12 @@ def test_production_bootstrap_concurrent_startup_consumes_token_once(tmp_path, m
         ),
     )
 
+    barrier = threading.Barrier(2)
+
     def run_startup():
         s = Session()
         try:
+            barrier.wait(timeout=5)
             ensure_demo_seed(s)
         finally:
             s.close()
@@ -396,6 +400,8 @@ def test_production_bootstrap_concurrent_startup_consumes_token_once(tmp_path, m
             admin = check_db.scalar(select(User).where(User.role == "admin"))
             assert verify_password("ConcurrentPass!456", admin.password_hash)
             assert len(_marker_hashes(check_db)) == 1
+            assert check_db.get(Match, "demo") is not None
+            assert check_db.scalar(select(func.count()).select_from(Ball).where(Ball.match_id == "demo")) == 7
         finally:
             check_db.close()
     finally:

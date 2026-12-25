@@ -217,6 +217,8 @@ class AskResponse(BaseModel):
     grounded: bool = True
     answered: bool = True
     source: str = "match_data"
+    snapshot_seq: int | None = None
+    snapshot_at: str | None = None
 
 
 class AISummaryResponse(BaseModel):

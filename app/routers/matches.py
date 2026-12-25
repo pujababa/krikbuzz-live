@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import time
 from collections import defaultdict, deque
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -440,9 +441,16 @@ async def ask_the_match(
 ):
     match = _get_match_or_404(db, match_id)
     balls = _get_match_balls(db, match_id)
+    snapshot_at = datetime.now(timezone.utc).isoformat()
     detail = compute_match_state(match, balls, simulator_running=is_simulator_running(match_id))
     analytics = compute_match_analytics(match, balls)
-    return await answer_match_question(payload.question, detail, analytics, balls)
+    resp = await answer_match_question(payload.question, detail, analytics, balls)
+    return resp.model_copy(
+        update={
+            "snapshot_seq": detail.last_seq,
+            "snapshot_at": snapshot_at,
+        }
+    )
 
 
 @router.post("/{match_id}/ai-summary", response_model=AISummaryResponse)

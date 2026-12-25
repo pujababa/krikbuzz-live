@@ -298,3 +298,44 @@ def test_ask_the_match_word_boundary_keyword_matching(client, fan_token):
     assert rain_res.status_code == 200
     assert rain_res.json()["answered"] is False
     assert "not available in the match database" in rain_res.json()["answer"].lower()
+
+
+def test_ask_the_match_returns_fresh_snapshot_metadata_across_requests(client, fan_token, admin_token):
+    from datetime import datetime
+
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    first_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "What is the current score?"},
+        headers=fan_headers,
+    )
+    assert first_res.status_code == 200
+    first = first_res.json()
+    assert isinstance(first["snapshot_seq"], int)
+    assert first["snapshot_at"]
+    datetime.fromisoformat(first["snapshot_at"])
+    assert "15/0" in first["answer"]
+
+    sim_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 4, "commentary": "Fresh boundary!"},
+        headers=admin_headers,
+    )
+    assert sim_res.status_code == 200
+    new_seq = sim_res.json()["ball"]["seq"]
+
+    second_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "What is the current score?"},
+        headers=fan_headers,
+    )
+    assert second_res.status_code == 200
+    second = second_res.json()
+    assert isinstance(second["snapshot_seq"], int)
+    assert second["snapshot_seq"] == new_seq
+    assert second["snapshot_seq"] > first["snapshot_seq"]
+    assert second["snapshot_at"]
+    datetime.fromisoformat(second["snapshot_at"])
+    assert "19/0" in second["answer"]

@@ -869,9 +869,18 @@ def ensure_demo_seed(db: Session) -> None:
             current_innings=1,
             target=None,
         )
-        db.add(match)
-        db.commit()
-        db.refresh(match)
+        try:
+            db.add(match)
+            db.commit()
+            db.refresh(match)
+        except IntegrityError:
+            db.rollback()
+            if db.get(Match, "demo") is None:
+                raise
+            logger.info("Demo match creation skipped due to concurrent insert.")
+        except Exception:
+            db.rollback()
+            raise
 
     existing_balls = db.scalar(select(Ball.id).where(Ball.match_id == "demo").limit(1))
     if existing_balls is None:
@@ -884,27 +893,36 @@ def ensure_demo_seed(db: Session) -> None:
             (1, 5, "0.5", "Virat Kohli", "Rohit Sharma", "Mitchell Starc", 6, 0, None, True, False, None, None, "SIX! Picked up effortlessly over deep mid-wicket!"),
             (1, 6, "1.0", "Virat Kohli", "Rohit Sharma", "Mitchell Starc", 1, 0, None, True, False, None, None, "Pushed into the gap at mid-off for a quick single to end the over."),
         ]
-        for idx, item in enumerate(seed_deliveries, start=1):
-            over_num, ball_in_over, over_disp, striker, non_striker, bowler, r_bat, ext, ext_type, is_legal, is_wkt, w_type, dis_p, comm = item
-            db.add(
-                Ball(
-                    match_id="demo",
-                    seq=idx,
-                    innings=1,
-                    over_number=over_num,
-                    ball_in_over=ball_in_over,
-                    over_display=over_disp,
-                    striker=striker,
-                    non_striker=non_striker,
-                    bowler=bowler,
-                    runs_off_bat=r_bat,
-                    extras=ext,
-                    extra_type=ext_type,
-                    is_legal=is_legal,
-                    is_wicket=is_wkt,
-                    wicket_type=w_type,
-                    dismissed_player=dis_p,
-                    commentary=comm,
+        try:
+            for idx, item in enumerate(seed_deliveries, start=1):
+                over_num, ball_in_over, over_disp, striker, non_striker, bowler, r_bat, ext, ext_type, is_legal, is_wkt, w_type, dis_p, comm = item
+                db.add(
+                    Ball(
+                        match_id="demo",
+                        seq=idx,
+                        innings=1,
+                        over_number=over_num,
+                        ball_in_over=ball_in_over,
+                        over_display=over_disp,
+                        striker=striker,
+                        non_striker=non_striker,
+                        bowler=bowler,
+                        runs_off_bat=r_bat,
+                        extras=ext,
+                        extra_type=ext_type,
+                        is_legal=is_legal,
+                        is_wicket=is_wkt,
+                        wicket_type=w_type,
+                        dismissed_player=dis_p,
+                        commentary=comm,
+                    )
                 )
-            )
-        db.commit()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if db.scalar(select(Ball.id).where(Ball.match_id == "demo").limit(1)) is None:
+                raise
+            logger.info("Demo ball seeding skipped due to concurrent insert.")
+        except Exception:
+            db.rollback()
+            raise
