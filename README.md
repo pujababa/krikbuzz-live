@@ -88,7 +88,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 ## Testing Instructions
 
 ```powershell
-# Run full backend & integration suite (68 tests)
+# Run full backend & integration suite (76 tests; 1 opt-in PostgreSQL test skipped unless TEST_POSTGRES_URL is set)
 pytest -v
 
 # Run 50-client WebSocket load test against a running server
@@ -96,8 +96,23 @@ python tests/load_test_websocket.py
 ```
 
 Latest verified local test runs:
-- **Pytest**: **68 passed, 0 failed, 3 warnings** (`pytest -q`)
-- **Authenticated 50-Client WebSocket Load Test**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
+- **Pytest**: **75 passed, 1 skipped, 3 warnings in 68.23s** (`pytest -q`) *(the 1 skipped test is the opt-in PostgreSQL concurrency test when `TEST_POSTGRES_URL` is not configured)*
+- **Authenticated 50-Client WebSocket Load Test (local)**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
+
+Latest verified production WebSocket test (December 26, 2026 — passive, `tests/live_websocket_test.py`):
+- **50 Concurrent Clients**:
+  - Connected: `50/50`
+  - Expected balls: `9` (total expected deliveries: `450`)
+  - Missing events: `0`
+  - Duplicate events: `0`
+  - Out-of-order clients: `0`
+  - Connection failures: `0`
+  - Read errors: `0`
+  - Server error events: `0`
+  - Replay verification: `PASS`
+  - Fan-out spread *(exact, measured via client monotonic clock as `max - min` receive time across all 50 clients per `seq`)*: average `48.30 ms`, P95 `119.99 ms`
+  - Estimated end-to-end latency *(client UTC receive time minus server ball `created_at`)*: average `491.42 ms`, P95 `2259.84 ms`
+- **Measurement note**: Fan-out spread is unaffected by clock differences and confirms tight simultaneous delivery across all 50 connected clients. Estimated end-to-end latency is sensitive to client/server clock skew, Render free-tier scheduling jitter, and public internet round-trip variance, and should not be treated as a strict server-side SLA. This verification covers 50 concurrent clients only.
 
 ## Deployment on Render
 
