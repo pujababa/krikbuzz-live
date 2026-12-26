@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import math
 import time
 from collections import defaultdict, deque
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -63,6 +64,7 @@ router = APIRouter(prefix="/api/matches", tags=["matches"])
 _CHAT_RATE_WINDOW: dict[int, deque[float]] = defaultdict(deque)
 CHAT_MAX_MESSAGES = 5
 CHAT_WINDOW_SECONDS = 10.0
+_monotonic = time.monotonic
 
 
 def _get_match_or_404(db: Session, match_id: str) -> Match:
@@ -392,24 +394,39 @@ async def post_chat_message(
 ):
     _get_match_or_404(db, match_id)
 
-    now = time.monotonic()
+    now = _monotonic()
     window = _CHAT_RATE_WINDOW[current_user.id]
     while window and (now - window[0]) > CHAT_WINDOW_SECONDS:
         window.popleft()
     if len(window) >= CHAT_MAX_MESSAGES:
+        retry_after = max(1, math.ceil(CHAT_WINDOW_SECONDS - (now - window[0])))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Rate limit exceeded: maximum 5 messages per 10 seconds.",
+            headers={"Retry-After": str(retry_after)},
         )
 
-    allowed, reason = await moderate_chat_message(payload.message)
+    # Atomically reserve a slot before awaiting moderation so concurrent requests
+    # from the same user cannot bypass the 5-message rolling window.
+    reserved_ts = now
+    window.append(reserved_ts)
+    try:
+        allowed, reason = await moderate_chat_message(payload.message)
+    except Exception:
+        try:
+            window.remove(reserved_ts)
+        except ValueError:
+            pass
+        raise
     if not allowed:
+        try:
+            window.remove(reserved_ts)
+        except ValueError:
+            pass
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=reason,
         )
-
-    window.append(now)
 
     msg = ChatMessage(
         match_id=match_id,
