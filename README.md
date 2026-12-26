@@ -2,6 +2,9 @@
 
 A production-grade, real-time, installable PWA cricket match centre built with **FastAPI**, **SQLAlchemy 2.0**, **Alembic**, **Native WebSockets** (with optional **Redis Pub/Sub**), **Gemini AI**, and a responsive **HTML5/CSS3/Vanilla JS** dashboard.
 
+- **GitHub Repository**: https://github.com/pujababa/krikbuzz-live
+- **Live Deployment**: https://krikbuzz-live-h3bx.onrender.com
+
 ## Features & Workspaces
 
 The application provides **11 core fan workspaces** plus the **Krikbuzz Match Intelligence Lab** and a dedicated **Admin Control Centre (`/admin`)**:
@@ -76,7 +79,26 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 | `GEMINI_MODEL` | Gemini model identifier | `gemini-2.5-flash` |
 | `CORS_ORIGINS` | Comma-separated allowed origins in production | `https://your-app.onrender.com` |
 | `ADMIN_BOOTSTRAP_PASSWORD` | Initial admin password used only in production if no admin exists | `<strong-admin-password>` |
+| `ADMIN_BOOTSTRAP_RESET_TOKEN` | Optional one-time 32–256 char random token for production admin password reset (SHA-256 hash stored in DB) | `<optional-one-time-reset-token>` |
 | `AUTO_START_DEMO_SIMULATOR` | Auto-start the 3s `demo` match simulator | `true` |
+
+## API Endpoints
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/health` | Public | Health check (`status`, `app`, `environment`) |
+| `POST` | `/api/auth/signup` | Public | Register fan account (`role` forced to `fan`), returns JWT + `user` |
+| `POST` | `/api/auth/login` | Public | Authenticate by username or email, returns JWT + sets `HttpOnly` cookie |
+| `GET` | `/api/matches` | User | List/search matches (`?q=&status=`) |
+| `GET` | `/api/matches/{id}/balls?since={seq}` | User | Returns `{"balls": [...]}` strictly after `seq` in ascending order |
+| `WS` | `/ws?matchId={id}&since={seq}` | User | Ordered missed-ball replay followed by live `ball`, `scoreboard`, `commentary_update`, `chat` events |
+| `POST` | `/api/matches/{id}/predictions` | User | Submit over prediction (`0-5`, `6-10`, `11+`, `11-15`, `16+`); locks when over starts |
+| `GET` | `/api/matches/{id}/leaderboard` | User | Per-match prediction leaderboard (active users only) |
+| `POST` | `/api/matches/{id}/chat` | User | Send live fan chat (5 msgs / 10s rolling window -> `429` + `Retry-After`; moderation -> `422`) |
+| `POST` | `/api/matches/{id}/ask` | User | Grounded `Ask the Match` with `source`, `snapshot_seq`, `snapshot_at` |
+| `POST` | `/api/matches/{id}/simulate` | Admin | Start/stop/step/custom/reset simulation (`require_admin`) |
+| `POST` | `/api/matches/{id}/ai-summary` | User | Match summary with 3 grounded highlights |
+| `POST` | `/api/matches/{id}/lab/report/pdf` | User | Export grounded AI match report as downloadable PDF |
 
 ## API Health & WebSocket Functionality
 
@@ -88,7 +110,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 ## Testing Instructions
 
 ```powershell
-# Run full backend & integration suite (76 tests; 1 opt-in PostgreSQL test skipped unless TEST_POSTGRES_URL is set)
+# Run full backend & integration suite (78 tests; 1 opt-in PostgreSQL test skipped unless TEST_POSTGRES_URL is set)
 pytest -v
 
 # Run 50-client WebSocket load test against a running server
@@ -96,7 +118,7 @@ python tests/load_test_websocket.py
 ```
 
 Latest verified local test runs:
-- **Pytest**: **75 passed, 1 skipped, 3 warnings in 68.23s** (`pytest -q`) *(the 1 skipped test is the opt-in PostgreSQL concurrency test when `TEST_POSTGRES_URL` is not configured)*
+- **Pytest**: **77 passed, 1 skipped, 4 warnings in 75.85s** (`pytest -q`) *(the 1 skipped test is the opt-in PostgreSQL concurrency test when `TEST_POSTGRES_URL` is not configured)*
 - **Authenticated 50-Client WebSocket Load Test (local)**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
 
 Latest verified production WebSocket test (December 26, 2026 — passive, `tests/live_websocket_test.py`):
@@ -121,3 +143,16 @@ Latest verified production WebSocket test (December 26, 2026 — passive, `tests
 - **Start Command**: `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*" --ws-ping-interval 20 --ws-ping-timeout 20`
 - **Health Check Path**: `/api/health`
 - Set `ADMIN_BOOTSTRAP_PASSWORD`, `CORS_ORIGINS`, and optional `GEMINI_API_KEY` / `REDIS_URL` in the Render dashboard.
+
+## AI Tool Usage Log
+
+- **Development assistance**: AI coding tools (Antigravity / Gemini) were used to accelerate code audits, architecture documentation, concurrency/security hardening, and automated test generation. All critical paths (auth, WebSocket replay, prediction locking, chat rate limiting, AI grounding, and production deployment config) were audited against actual source code and verified with Pytest and passive live WebSocket tests.
+- **Runtime AI (`app/services/ai.py`)**: Uses Google Gemini API (`GEMINI_MODEL`) strictly server-side when `GEMINI_API_KEY` is configured for live ball commentary, chat moderation, `Ask the Match`, summaries, player analysis, and match reports, with deterministic database-grounded fallbacks (`source: "match_data"`) when unavailable.
+
+## Known Limitations
+
+- Chat rate limiting (`_CHAT_RATE_WINDOW`) and admin moderation logs are process-local in-memory structures (single-worker safe on Render Free; shared multi-worker state requires Redis).
+- Stateless JWTs are not revoked by `/api/auth/logout` alone; immediate invalidation requires admin account deactivation (`is_active = false`) or rotating `SECRET_KEY`.
+- The live passive WebSocket verification covers **50 concurrent clients** (not 100,000); horizontal scaling architecture is documented in `ARCHITECTURE.md`.
+- Voice `Ask the Match` (`SpeechRecognition`) is not implemented.
+- Opt-in PostgreSQL concurrency test (`test_postgres_concurrent_startup_consumes_reset_token_once`) requires `TEST_POSTGRES_URL` pointing to a disposable PostgreSQL database.

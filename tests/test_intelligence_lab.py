@@ -103,6 +103,9 @@ def test_lab_ai_report_and_pdf_export(client, fan_token):
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert pdf_res.content.startswith(b"%PDF-1.4")
+    # Em-dash after player names must normalize to ASCII '-', never '?'
+    assert b"Virat Kohli ?" not in pdf_res.content
+    assert b"Virat Kohli - " in pdf_res.content
 
 
 def test_admin_command_center_authorization_and_telemetry(client, fan_token, admin_token):

@@ -764,7 +764,22 @@ async def generate_structured_match_report(
 
 
 def _pdf_escape(text: str) -> str:
-    safe = text.encode("latin-1", "replace").decode("latin-1")
+    # Normalize common Unicode punctuation so latin-1 Helvetica PDFs never emit '?'
+    replacements = {
+        "\u2014": "-",   # em-dash
+        "\u2013": "-",   # en-dash
+        "\u2018": "'",   # left single quote
+        "\u2019": "'",   # right single quote
+        "\u201c": '"',   # left double quote
+        "\u201d": '"',   # right double quote
+        "\u2026": "...", # ellipsis
+        "\u2192": "->",  # right arrow
+        "\u00a0": " ",   # non-breaking space
+    }
+    normalized = text
+    for src, dst in replacements.items():
+        normalized = normalized.replace(src, dst)
+    safe = normalized.encode("latin-1", "replace").decode("latin-1")
     return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
@@ -1012,7 +1027,22 @@ async def generate_structured_match_report(
 
 
 def _pdf_escape(text: str) -> str:
-    safe = text.encode("latin-1", "replace").decode("latin-1")
+    # Normalize common Unicode punctuation so latin-1 Helvetica PDFs never emit '?'
+    replacements = {
+        "\u2014": "-",   # em-dash
+        "\u2013": "-",   # en-dash
+        "\u2018": "'",   # left single quote
+        "\u2019": "'",   # right single quote
+        "\u201c": '"',   # left double quote
+        "\u201d": '"',   # right double quote
+        "\u2026": "...", # ellipsis
+        "\u2192": "->",  # right arrow
+        "\u00a0": " ",   # non-breaking space
+    }
+    normalized = text
+    for src, dst in replacements.items():
+        normalized = normalized.replace(src, dst)
+    safe = normalized.encode("latin-1", "replace").decode("latin-1")
     return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
