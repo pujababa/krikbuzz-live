@@ -63,3 +63,26 @@ def test_offline_db_and_html_shell(client, fan_token):
     ):
         assert f'data-tab="{tab}"' in html
         assert f'id="tab-{tab}"' in html
+
+
+def test_wicket_notifications_and_voice_ask_controls(client, fan_token):
+    index_res = client.get("/", headers={"Authorization": f"Bearer {fan_token}"})
+    assert index_res.status_code == 200
+    html = index_res.text
+    assert 'id="btn-wicket-alerts"' in html
+    assert 'id="btn-voice-ask"' in html
+    assert 'id="btn-voice-speak"' in html
+    assert 'id="voice-ask-status"' in html
+
+    js_res = client.get("/static/app.js")
+    assert js_res.status_code == 200
+    js = js_res.text
+    # Permission-gated, opt-in browser notifications with dedup tag/seenToasts
+    assert "Notification.requestPermission" in js
+    assert 'Notification.permission !== "granted"' in js
+    assert "state.seenToasts.has(key)" in js
+    assert "maybeSendWicketNotification(key, message)" in js
+    # Optional Voice Ask with graceful fallback and grounded-only speech guard
+    assert "window.SpeechRecognition || window.webkitSpeechRecognition" in js
+    assert "res.grounded === true && res.answered === true" in js
+    assert "Voice input unavailable in this browser" in js

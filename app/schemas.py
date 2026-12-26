@@ -223,6 +223,7 @@ class AskResponse(BaseModel):
 
 class AISummaryResponse(BaseModel):
     match_id: str
+    innings: int | None = None
     summary: str
     highlights: list[str]
     match_situation: str

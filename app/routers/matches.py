@@ -473,14 +473,24 @@ async def ask_the_match(
 @router.post("/{match_id}/ai-summary", response_model=AISummaryResponse)
 async def ai_match_summary(
     match_id: str,
+    innings: int | None = Query(default=None, ge=1, le=2),
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     match = _get_match_or_404(db, match_id)
-    balls = _get_match_balls(db, match_id)
-    detail = compute_match_state(match, balls, simulator_running=is_simulator_running(match_id))
-    analytics = compute_match_analytics(match, balls)
-    return await generate_match_summary(detail, analytics, balls)
+    all_balls = _get_match_balls(db, match_id)
+    target_innings = innings if innings is not None else match.current_innings
+    inn_balls = [b for b in all_balls if b.innings == target_innings]
+    detail = compute_match_state(
+        match,
+        all_balls if innings is None else inn_balls,
+        simulator_running=is_simulator_running(match_id),
+    )
+    if innings is not None:
+        detail = detail.model_copy(update={"current_innings": target_innings})
+    analytics = compute_match_analytics(match, all_balls, innings=target_innings)
+    summary = await generate_match_summary(detail, analytics, inn_balls if innings is not None else all_balls)
+    return summary.model_copy(update={"innings": target_innings})
 
 
 @router.post("/{match_id}/ai-player-analysis", response_model=AIPlayerAnalysisResponse)

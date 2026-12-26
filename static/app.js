@@ -10,6 +10,8 @@ const state = {
   favourites: new Set(),
   seenToasts: new Set(JSON.parse(localStorage.getItem("kb_seen_alerts") || "[]")),
   alertsMuted: localStorage.getItem("kb_alerts_muted") === "true",
+  wicketPushEnabled: localStorage.getItem("kb_wicket_push_enabled") === "true",
+  voiceSpeakEnabled: localStorage.getItem("kb_voice_speak") === "true",
   settledPredIds: new Set(),
   isOffline: !navigator.onLine,
   cachedAt: null,
@@ -166,6 +168,48 @@ function updateMuteAlertsUI() {
   btn.textContent = state.alertsMuted ? "Alerts: Muted" : "Alerts: On";
 }
 
+function updateWicketPushUI() {
+  const btn = $("btn-wicket-alerts");
+  if (!btn) return;
+  if (typeof window === "undefined" || !("Notification" in window)) {
+    btn.classList.add("hidden");
+    return;
+  }
+  const perm = Notification.permission;
+  if (perm === "denied") {
+    btn.disabled = true;
+    btn.setAttribute("aria-pressed", "false");
+    btn.textContent = "Notify: Blocked";
+    return;
+  }
+  const active = state.wicketPushEnabled && perm === "granted";
+  btn.disabled = false;
+  btn.setAttribute("aria-pressed", String(active));
+  btn.textContent = active ? "Notify: On" : "Notify: Off";
+}
+
+function maybeSendWicketNotification(key, message) {
+  // Never send browser notifications without explicit opt-in and granted permission.
+  if (
+    !state.wicketPushEnabled ||
+    state.alertsMuted ||
+    typeof window === "undefined" ||
+    !("Notification" in window) ||
+    Notification.permission !== "granted"
+  ) {
+    return;
+  }
+  try {
+    new Notification("Krikbuzz Live — Wicket!", {
+      body: message,
+      tag: key || undefined,
+      icon: "/static/icons/icon-192.png",
+    });
+  } catch {
+    // Ignore notification delivery errors on restricted environments
+  }
+}
+
 function showToast(key, message, isWicket = false) {
   if (key && state.seenToasts.has(key)) return;
   if (key) {
@@ -173,6 +217,9 @@ function showToast(key, message, isWicket = false) {
     persistSeenAlerts();
   }
   if (state.alertsMuted) return;
+  if (isWicket) {
+    maybeSendWicketNotification(key, message);
+  }
   const container = $("toast-container");
   if (!container) return;
   const div = document.createElement("div");
@@ -1670,6 +1717,10 @@ async function submitAsk(question) {
       <div>${escapeHtml(res.answer)}</div>
       ${res.answered === false ? `<div class="muted-text" style="margin-top:4px;font-size:0.75rem">Out of scope for stored match data</div>` : ""}
     `;
+    // Only speak grounded, answered responses — never fabricate or speak unsupported answers.
+    if (state.voiceSpeakEnabled && res.grounded === true && res.answered === true && res.answer) {
+      speakGroundedAnswer(res.answer);
+    }
   } catch (err) {
     pending.className = "ask-item feedback-err";
     pending.textContent = err.message;
@@ -1708,6 +1759,97 @@ $("live-ask-form")?.addEventListener("submit", async (e) => {
 document.querySelectorAll(".prompt-chip").forEach((chip) => {
   chip.addEventListener("click", () => submitAsk(chip.dataset.q));
 });
+
+// Optional Voice Ask the Match (browser SpeechRecognition + SpeechSynthesis)
+function speakGroundedAnswer(text) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(String(text));
+    utter.lang = "en-US";
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Gracefully ignore synthesis errors
+  }
+}
+
+function updateVoiceSpeakUI() {
+  const btn = $("btn-voice-speak");
+  if (!btn) return;
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    btn.classList.add("hidden");
+    return;
+  }
+  btn.setAttribute("aria-pressed", String(state.voiceSpeakEnabled));
+  btn.textContent = state.voiceSpeakEnabled ? "Read: On" : "Read: Off";
+}
+
+$("btn-voice-speak")?.addEventListener("click", () => {
+  state.voiceSpeakEnabled = !state.voiceSpeakEnabled;
+  localStorage.setItem("kb_voice_speak", String(state.voiceSpeakEnabled));
+  if (!state.voiceSpeakEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  updateVoiceSpeakUI();
+});
+
+(() => {
+  const micBtn = $("btn-voice-ask");
+  const statusEl = $("voice-ask-status");
+  if (!micBtn) return;
+  const SpeechRec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+  if (!SpeechRec) {
+    micBtn.disabled = true;
+    micBtn.title = "Voice input is not supported in this browser.";
+    if (statusEl) statusEl.textContent = "Voice input unavailable in this browser; type your question above.";
+    return;
+  }
+  let recognition = null;
+  let listening = false;
+
+  micBtn.addEventListener("click", () => {
+    if (listening && recognition) {
+      try { recognition.stop(); } catch {}
+      return;
+    }
+    try {
+      recognition = new SpeechRec();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      listening = true;
+      micBtn.setAttribute("aria-pressed", "true");
+      micBtn.textContent = "Listening...";
+      if (statusEl) statusEl.textContent = "Listening for your cricket question...";
+
+      recognition.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript?.trim() || "";
+        if (!transcript) {
+          if (statusEl) statusEl.textContent = "No speech detected. Please try again.";
+          return;
+        }
+        const input = $("ask-input");
+        if (input) input.value = transcript;
+        if (statusEl) statusEl.textContent = `Recognized: "${transcript}"`;
+        submitAsk(transcript);
+      };
+      recognition.onerror = () => {
+        if (statusEl) statusEl.textContent = "Microphone unavailable or permission denied; please type your question.";
+      };
+      recognition.onend = () => {
+        listening = false;
+        micBtn.setAttribute("aria-pressed", "false");
+        micBtn.textContent = "Mic";
+      };
+      recognition.start();
+    } catch {
+      listening = false;
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.textContent = "Mic";
+      if (statusEl) statusEl.textContent = "Could not start voice input; please type your question.";
+    }
+  });
+})();
 
 // Admin Simulator Controls
 async function triggerSimulate(payload) {
@@ -1818,6 +1960,27 @@ $("btn-mute-alerts")?.addEventListener("click", () => {
   state.alertsMuted = !state.alertsMuted;
   localStorage.setItem("kb_alerts_muted", String(state.alertsMuted));
   updateMuteAlertsUI();
+  updateWicketPushUI();
+});
+
+$("btn-wicket-alerts")?.addEventListener("click", async () => {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission === "granted") {
+    state.wicketPushEnabled = !state.wicketPushEnabled;
+    localStorage.setItem("kb_wicket_push_enabled", String(state.wicketPushEnabled));
+    updateWicketPushUI();
+    return;
+  }
+  if (Notification.permission === "default") {
+    try {
+      const perm = await Notification.requestPermission();
+      state.wicketPushEnabled = perm === "granted";
+      localStorage.setItem("kb_wicket_push_enabled", String(state.wicketPushEnabled));
+    } catch {
+      state.wicketPushEnabled = false;
+    }
+    updateWicketPushUI();
+  }
 });
 
 window.addEventListener("beforeinstallprompt", (e) => {
@@ -1868,6 +2031,8 @@ function registerServiceWorker() {
   registerServiceWorker();
   updateNetworkUI();
   updateMuteAlertsUI();
+  updateWicketPushUI();
+  updateVoiceSpeakUI();
   updateConnectionMonitor("reconnecting");
   if (!state.isOffline) {
     try {

@@ -28,6 +28,7 @@
         <span id="ws-status" class="ws-pill ws-connecting" aria-live="polite">Reconnecting...</span>
         <span id="ws-monitor-meta" class="ws-pill seq-pill tabular" title="Last received delivery sequence and time">Seq #0 · —</span>
         <button id="btn-mute-alerts" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" title="Mute or unmute smart match alerts">Alerts: On</button>
+        <button id="btn-wicket-alerts" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" title="Enable opt-in browser notifications for wickets">Notify: Off</button>
         <button id="btn-install-pwa" class="btn btn-secondary btn-sm hidden" type="button">Install App</button>
         <div id="auth-area" class="auth-area">
           <a href="/login" class="btn btn-primary btn-sm" style="text-decoration:none">Sign In / Join</a>
@@ -514,8 +515,11 @@
         </div>
         <form id="ask-form" class="chat-form mt-12">
           <input id="ask-input" type="text" maxlength="500" placeholder="Ask any stat from this match..." required />
+          <button id="btn-voice-ask" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" title="Ask using your microphone (browser speech-to-text)">Mic</button>
+          <button id="btn-voice-speak" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" title="Read grounded answers aloud">Read: Off</button>
           <button class="btn btn-primary" type="submit">Ask AI</button>
         </form>
+        <div id="voice-ask-status" class="muted-text mt-8" aria-live="polite"></div>
         <div id="ask-history" class="ask-history mt-16">
           <div class="muted-text">Ask a question above or click a quick prompt.</div>
         </div>

@@ -160,3 +160,71 @@ async def test_redis_publish_failure_falls_back_cleanly(monkeypatch):
         assert mgr.total_connections() == 1
     finally:
         await mgr.stop()
+
+
+@pytest.mark.asyncio
+async def test_redis_multi_instance_ordered_replay_and_disconnect_safety(monkeypatch):
+    """Verify mocked two-instance Pub/Sub preserves strict seq order & reconnect dedup."""
+    bus = FakePubSubBus()
+
+    class FakeAioRedis:
+        @staticmethod
+        def from_url(_url: str, decode_responses: bool = True):
+            return FakeRedisClient(bus)
+
+    monkeypatch.setattr(ws_mod, "aioredis", FakeAioRedis)
+
+    mgr_a = ConnectionManager(redis_url="redis://fake:6379/0", instance_id="inst-1")
+    mgr_b = ConnectionManager(redis_url="redis://fake:6379/0", instance_id="inst-2")
+    await mgr_a.start()
+    await mgr_b.start()
+    try:
+        ws_reconn = FakeSocket()
+        # Simulate client that already replayed seq 1..2 from DB
+        await mgr_b.register("demo", ws_reconn, last_seq=2, replaying=True)
+        await mgr_a.broadcast("demo", {"type": "ball", "seq": 2, "runs_off_bat": 0})
+        await mgr_a.broadcast("demo", {"type": "ball", "seq": 3, "runs_off_bat": 4})
+        await mgr_a.broadcast("demo", {"type": "ball", "seq": 4, "runs_off_bat": 6})
+        await asyncio.sleep(0.15)
+
+        await mgr_b.finish_replay("demo", ws_reconn, last_sent_seq=2)
+        assert [e["seq"] for e in ws_reconn.sent] == [3, 4]
+    finally:
+        await mgr_a.stop()
+        await mgr_b.stop()
+
+
+@pytest.mark.asyncio
+async def test_real_redis_multi_instance_integration():
+    """Opt-in integration test against a real Redis server via TEST_REDIS_URL."""
+    import os
+    import uuid
+
+    redis_url = os.environ.get("TEST_REDIS_URL", "").strip()
+    if not redis_url:
+        pytest.skip("TEST_REDIS_URL not configured; mocked tests do not prove real Redis Pub/Sub.")
+
+    match_id = f"redis-it-{uuid.uuid4().hex[:8]}"
+    mgr_a = ConnectionManager(redis_url=redis_url, instance_id=f"it-a-{uuid.uuid4().hex[:6]}")
+    mgr_b = ConnectionManager(redis_url=redis_url, instance_id=f"it-b-{uuid.uuid4().hex[:6]}")
+    await mgr_a.start()
+    await mgr_b.start()
+    try:
+        assert mgr_a.redis_connected is True
+        assert mgr_b.redis_connected is True
+
+        ws_a = FakeSocket()
+        ws_b = FakeSocket()
+        await mgr_a.register(match_id, ws_a, last_seq=0)
+        await mgr_b.register(match_id, ws_b, last_seq=0)
+        await asyncio.sleep(0.1)
+
+        for seq in (1, 2, 3):
+            await mgr_a.broadcast(match_id, {"type": "ball", "seq": seq, "runs_off_bat": seq})
+        await asyncio.sleep(0.3)
+
+        assert [e["seq"] for e in ws_a.sent] == [1, 2, 3]
+        assert [e["seq"] for e in ws_b.sent] == [1, 2, 3]
+    finally:
+        await mgr_a.stop()
+        await mgr_b.stop()

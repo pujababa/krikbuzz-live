@@ -455,3 +455,44 @@ def test_ask_the_match_current_batters_and_bowler_empty_match(client, fan_token,
     assert res.json()["grounded"] is True
     assert "No active batters are currently recorded" in ans
     assert "No current bowler is recorded yet" in ans
+
+
+def test_ai_innings_summary_normal_incomplete_and_empty(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Normal innings 1 (seeded demo has 7 balls / 1.0 completed over, 15/0)
+    res_inn1 = client.post("/api/matches/demo/ai-summary?innings=1", headers=fan_headers)
+    assert res_inn1.status_code == 200
+    body1 = res_inn1.json()
+    assert body1["innings"] == 1
+    assert body1["grounded"] is True
+    assert body1["source"] == "match_data"
+    assert len(body1["highlights"]) == 3
+    assert "15/0" in body1["summary"]
+
+    # 2. Empty innings 2 (zero deliveries recorded yet)
+    res_empty = client.post("/api/matches/demo/ai-summary?innings=2", headers=fan_headers)
+    assert res_empty.status_code == 200
+    body_empty = res_empty.json()
+    assert body_empty["innings"] == 2
+    assert body_empty["grounded"] is True
+    assert len(body_empty["highlights"]) == 3
+    assert "0/0" in body_empty["summary"]
+    assert "No wickets, boundaries, or extras recorded yet" in " ".join(body_empty["highlights"])
+
+    # 3. Incomplete innings 1 (1 legal ball of over 2 delivered -> 1.1 overs)
+    sim_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 4, "commentary": "Crisp four to start over 2."},
+        headers=admin_headers,
+    )
+    assert sim_res.status_code == 200
+    res_inc = client.post("/api/matches/demo/ai-summary?innings=1", headers=fan_headers)
+    assert res_inc.status_code == 200
+    body_inc = res_inc.json()
+    assert body_inc["innings"] == 1
+    assert body_inc["grounded"] is True
+    assert len(body_inc["highlights"]) == 3
+    assert "19/0" in body_inc["summary"]
+    assert "1.1" in body_inc["summary"]

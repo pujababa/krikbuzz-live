@@ -97,7 +97,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 | `POST` | `/api/matches/{id}/chat` | User | Send live fan chat (5 msgs / 10s rolling window -> `429` + `Retry-After`; moderation -> `422`) |
 | `POST` | `/api/matches/{id}/ask` | User | Grounded `Ask the Match` with `source`, `snapshot_seq`, `snapshot_at` |
 | `POST` | `/api/matches/{id}/simulate` | Admin | Start/stop/step/custom/reset simulation (`require_admin`) |
-| `POST` | `/api/matches/{id}/ai-summary` | User | Match summary with 3 grounded highlights |
+| `POST` | `/api/matches/{id}/ai-summary` | User | Match/innings summary with 3 grounded highlights (optional `?innings=1\|2`) |
 | `POST` | `/api/matches/{id}/lab/report/pdf` | User | Export grounded AI match report as downloadable PDF |
 
 ## API Health & WebSocket Functionality
