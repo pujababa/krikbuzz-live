@@ -110,7 +110,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 ## Testing Instructions
 
 ```powershell
-# Run full backend & integration suite (80 tests; 1 opt-in PostgreSQL test skipped unless TEST_POSTGRES_URL is set)
+# Run full backend & integration suite (85 tests; 2 opt-in integration tests skipped unless TEST_POSTGRES_URL / TEST_REDIS_URL are set)
 pytest -v
 
 # Run 50-client WebSocket load test against a running server
@@ -118,7 +118,7 @@ python tests/load_test_websocket.py
 ```
 
 Latest verified local test runs:
-- **Pytest**: **79 passed, 1 skipped, 4 warnings in 80.42s** (`pytest -q`) *(the 1 skipped test is the opt-in PostgreSQL concurrency test when `TEST_POSTGRES_URL` is not configured)*
+- **Pytest**: **83 passed, 2 skipped, 4 warnings in 86.45s** (`pytest -q`) *(the 2 skipped tests are the opt-in PostgreSQL concurrency test and opt-in real Redis multi-instance test when `TEST_POSTGRES_URL` / `TEST_REDIS_URL` are not configured)*
 - **Authenticated 50-Client WebSocket Load Test (local)**: 50 concurrent clients, `300/300` deliveries received, `0` missing, `0` duplicates, `0` out-of-order events, `replay_verified: true`, average latency `38.92 ms`, median `40.24 ms`, P95 `42.77 ms`, max `43.35 ms`.
 
 Latest verified production WebSocket test (December 26, 2026 — passive, `tests/live_websocket_test.py`):
@@ -154,5 +154,5 @@ Latest verified production WebSocket test (December 26, 2026 — passive, `tests
 - Chat rate limiting (`_CHAT_RATE_WINDOW`) and admin moderation logs are process-local in-memory structures (single-worker safe on Render Free; shared multi-worker state requires Redis).
 - Stateless JWTs are not revoked by `/api/auth/logout` alone; immediate invalidation requires admin account deactivation (`is_active = false`) or rotating `SECRET_KEY`.
 - The live passive WebSocket verification covers **50 concurrent clients** (not 100,000); horizontal scaling architecture is documented in `ARCHITECTURE.md`.
-- Voice `Ask the Match` (`SpeechRecognition`) is not implemented.
-- Opt-in PostgreSQL concurrency test (`test_postgres_concurrent_startup_consumes_reset_token_once`) requires `TEST_POSTGRES_URL` pointing to a disposable PostgreSQL database.
+- Opt-in PostgreSQL concurrency test (`test_postgres_concurrent_startup_consumes_reset_token_once`) and real Redis multi-instance integration test (`test_real_redis_multi_instance_integration`) require `TEST_POSTGRES_URL` / `TEST_REDIS_URL` pointing to disposable test instances.
+- Optional **Voice Ask the Match** (`SpeechRecognition` / `webkitSpeechRecognition` + grounded-only `speechSynthesis`) is implemented in the **AI Match Assistant (`#tab-ask`)** tab and depends on browser support and user-granted microphone permission.
