@@ -516,6 +516,36 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
+    asks_current = _has_keyword(q, ("current", "currently", "now", "at the crease", "on strike", "crease"))
+    asks_batter = _has_keyword(q, ("batter", "batters", "batsman", "batsmen", "striker", "strikers", "batting", "crease", "on strike"))
+    asks_bowler = _has_keyword(q, ("bowler", "bowlers", "bowling"))
+    asks_superlative = _has_keyword(q, ("top scorer", "highest", "leading", "best batter", "best bowling"))
+    if asks_current and (asks_batter or asks_bowler) and not asks_superlative:
+        parts: list[str] = []
+        if asks_batter:
+            active = [b for b in detail.batters if not b.is_out][:2] if balls else []
+            if active:
+                formatted_batters = [
+                    f"{b.name}* ({b.runs} off {b.balls}, on strike)" if b.on_strike else f"{b.name} ({b.runs} off {b.balls})"
+                    for b in active
+                ]
+                parts.append(f"Current batters: {', '.join(formatted_batters)}.")
+            else:
+                parts.append("No active batters are currently recorded at the crease.")
+        if asks_bowler:
+            if balls:
+                curr_name = balls[-1].bowler
+                curr_bw = next((bw for bw in detail.bowlers if bw.name == curr_name), None)
+                if curr_bw:
+                    parts.append(
+                        f"Current bowler: {curr_bw.name} ({curr_bw.overs} ov, {curr_bw.runs}R, {curr_bw.wickets}W, Econ {curr_bw.economy})."
+                    )
+                else:
+                    parts.append(f"Current bowler: {curr_name}.")
+            else:
+                parts.append("No current bowler is recorded yet because no deliveries have been bowled.")
+        return AskResponse(answer=" ".join(parts), grounded=True, answered=True)
+
     if _has_keyword(q, ("top scorer", "highest", "leading", "best batter", "batsman", "batsmen", "batter", "batters")):
         if not detail.batters:
             return AskResponse(answer="No batting statistics are recorded yet in this match.", grounded=True, answered=True)

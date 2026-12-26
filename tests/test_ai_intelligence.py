@@ -339,3 +339,119 @@ def test_ask_the_match_returns_fresh_snapshot_metadata_across_requests(client, f
     assert second["snapshot_at"]
     datetime.fromisoformat(second["snapshot_at"])
     assert "19/0" in second["answer"]
+
+
+def test_ask_the_match_current_batters_and_bowler(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Simulate one ball in over 2 so Josh Hazlewood becomes the current bowler
+    # while Mitchell Starc still has over 1 bowled.
+    sim_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 0, "commentary": "Dot ball to start over 2."},
+        headers=admin_headers,
+    )
+    assert sim_res.status_code == 200
+    latest_bowler = sim_res.json()["ball"]["bowler"]
+    assert latest_bowler == "Josh Hazlewood"
+
+    # 1. Combined question returns BOTH active batters (with striker marker) AND current bowler
+    both_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who are the two current batters and who is the current bowler?"},
+        headers=fan_headers,
+    )
+    assert both_res.status_code == 200
+    both_body = both_res.json()
+    assert both_body["answered"] is True
+    assert both_body["grounded"] is True
+    assert "Rohit Sharma" in both_body["answer"]
+    assert "Virat Kohli" in both_body["answer"]
+    assert "on strike" in both_body["answer"]
+    assert "Josh Hazlewood" in both_body["answer"]
+    assert "Top scorer so far" not in both_body["answer"]
+
+    # 2. Current batters only
+    bat_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who are the current batters?"},
+        headers=fan_headers,
+    )
+    assert bat_res.status_code == 200
+    bat_answer = bat_res.json()["answer"]
+    assert "Rohit Sharma" in bat_answer
+    assert "Virat Kohli" in bat_answer
+    assert "on strike" in bat_answer
+    assert "Top scorer so far" not in bat_answer
+
+    # 3. Current bowler only returns the latest delivery's bowler (not a different wicket leader)
+    wkt_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 0, "is_wicket": True, "wicket_type": "bowled"},
+        headers=admin_headers,
+    )
+    assert wkt_res.status_code == 200
+    # Complete over 2 (4 more legal balls) and bowl 1 ball of over 3 with Pat Cummins (0 wickets)
+    for _ in range(5):
+        r = client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 1},
+            headers=admin_headers,
+        )
+        assert r.status_code == 200
+        last_bowler = r.json()["ball"]["bowler"]
+    assert last_bowler == "Pat Cummins"
+
+    bowl_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the current bowler?"},
+        headers=fan_headers,
+    )
+    assert bowl_res.status_code == 200
+    assert "Current bowler: Pat Cummins" in bowl_res.json()["answer"]
+
+    # 4. Top scorer regression check still returns highest-run batter
+    top_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the top scorer?"},
+        headers=fan_headers,
+    )
+    assert top_res.status_code == 200
+    assert "Top scorer so far is" in top_res.json()["answer"]
+
+
+def test_ask_the_match_current_batters_and_bowler_empty_match(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Create a brand new match with zero deliveries
+    cm = client.post(
+        "/api/matches",
+        json={
+            "id": "empty-ask-match",
+            "title": "ENG vs PAK",
+            "venue": "Lord's",
+            "team_a": "England",
+            "team_a_short": "ENG",
+            "team_b": "Pakistan",
+            "team_b_short": "PAK",
+            "batting_team": "England",
+            "bowling_team": "Pakistan",
+            "total_overs": 20,
+            "status": "upcoming",
+        },
+        headers=admin_headers,
+    )
+    assert cm.status_code == 201
+
+    res = client.post(
+        "/api/matches/empty-ask-match/ask",
+        json={"question": "Who are the two current batters and who is the current bowler?"},
+        headers=fan_headers,
+    )
+    assert res.status_code == 200
+    ans = res.json()["answer"]
+    assert res.json()["grounded"] is True
+    assert "No active batters are currently recorded" in ans
+    assert "No current bowler is recorded yet" in ans
