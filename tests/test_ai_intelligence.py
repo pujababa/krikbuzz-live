@@ -496,3 +496,66 @@ def test_ai_innings_summary_normal_incomplete_and_empty(client, fan_token, admin
     assert len(body_inc["highlights"]) == 3
     assert "19/0" in body_inc["summary"]
     assert "1.1" in body_inc["summary"]
+
+
+def test_ask_the_match_leading_bowler_vs_top_scorer_and_current_bowler(client, fan_token, admin_token):
+    fan_headers = {"Authorization": f"Bearer {fan_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Make Josh Hazlewood take a wicket in over 2 (leading bowler), then advance
+    # into over 3 with Pat Cummins bowling (current bowler, 0 wickets).
+    wkt_res = client.post(
+        "/api/matches/demo/simulate",
+        json={"action": "custom", "runs_off_bat": 0, "is_wicket": True, "wicket_type": "caught"},
+        headers=admin_headers,
+    )
+    assert wkt_res.status_code == 200
+    assert wkt_res.json()["ball"]["bowler"] == "Josh Hazlewood"
+
+    for _ in range(6):
+        r = client.post(
+            "/api/matches/demo/simulate",
+            json={"action": "custom", "runs_off_bat": 1},
+            headers=admin_headers,
+        )
+        assert r.status_code == 200
+        current_bowler = r.json()["ball"]["bowler"]
+    assert current_bowler == "Pat Cummins"
+
+    # 1. Leading bowler returns bowling stats for wicket leader (Josh Hazlewood)
+    lb_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the leading bowler?"},
+        headers=fan_headers,
+    )
+    assert lb_res.status_code == 200
+    lb_ans = lb_res.json()["answer"]
+    assert "Leading bowler is Josh Hazlewood" in lb_ans
+    assert "Top scorer so far" not in lb_ans
+
+    # 2. Top scorer still returns highest-run batter
+    ts_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the top scorer?"},
+        headers=fan_headers,
+    )
+    assert ts_res.status_code == 200
+    assert "Top scorer so far is" in ts_res.json()["answer"]
+
+    # 3. Leading run scorer still returns highest-run batter
+    lrs_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the leading run scorer?"},
+        headers=fan_headers,
+    )
+    assert lrs_res.status_code == 200
+    assert "Top scorer so far is" in lrs_res.json()["answer"]
+
+    # 4. Current bowler still returns the latest delivery's bowler (Pat Cummins)
+    cb_res = client.post(
+        "/api/matches/demo/ask",
+        json={"question": "Who is the current bowler?"},
+        headers=fan_headers,
+    )
+    assert cb_res.status_code == 200
+    assert "Current bowler: Pat Cummins" in cb_res.json()["answer"]

@@ -499,7 +499,11 @@ def _grounded_fallback_answer(
             answered=True,
         )
 
-    if _has_keyword(q, ("score", "scores", "run", "runs", "total", "status", "how many")):
+    asks_scorer_or_leader = _has_keyword(
+        q,
+        ("top scorer", "leading", "highest", "run scorer", "best batter", "best bowler", "best bowling"),
+    )
+    if _has_keyword(q, ("score", "scores", "run", "runs", "total", "status", "how many")) and not asks_scorer_or_leader:
         return AskResponse(
             answer=(
                 f"{detail.batting_team} are {detail.runs}/{detail.wickets} in {detail.overs} overs "
@@ -546,17 +550,7 @@ def _grounded_fallback_answer(
                 parts.append("No current bowler is recorded yet because no deliveries have been bowled.")
         return AskResponse(answer=" ".join(parts), grounded=True, answered=True)
 
-    if _has_keyword(q, ("top scorer", "highest", "leading", "best batter", "batsman", "batsmen", "batter", "batters")):
-        if not detail.batters:
-            return AskResponse(answer="No batting statistics are recorded yet in this match.", grounded=True, answered=True)
-        top = max(detail.batters, key=lambda b: (b.runs, -b.balls))
-        return AskResponse(
-            answer=f"Top scorer so far is {top.name} with {top.runs} runs off {top.balls} balls (SR {top.strike_rate}).",
-            grounded=True,
-            answered=True,
-        )
-
-    if _has_keyword(q, ("bowler", "bowlers", "best bowling", "economy")):
+    if _has_keyword(q, ("bowler", "bowlers", "best bowling", "economy", "leading bowler", "top bowler", "best bowler")):
         if not detail.bowlers:
             return AskResponse(answer="No bowling statistics are recorded yet in this match.", grounded=True, answered=True)
         top_bw = max(detail.bowlers, key=lambda bw: (bw.wickets, -bw.runs))
@@ -565,6 +559,16 @@ def _grounded_fallback_answer(
                 f"Leading bowler is {top_bw.name} with {top_bw.wickets} wicket(s) for {top_bw.runs} runs "
                 f"in {top_bw.overs} overs (Economy: {top_bw.economy})."
             ),
+            grounded=True,
+            answered=True,
+        )
+
+    if _has_keyword(q, ("top scorer", "highest", "leading", "best batter", "batsman", "batsmen", "batter", "batters")):
+        if not detail.batters:
+            return AskResponse(answer="No batting statistics are recorded yet in this match.", grounded=True, answered=True)
+        top = max(detail.batters, key=lambda b: (b.runs, -b.balls))
+        return AskResponse(
+            answer=f"Top scorer so far is {top.name} with {top.runs} runs off {top.balls} balls (SR {top.strike_rate}).",
             grounded=True,
             answered=True,
         )
