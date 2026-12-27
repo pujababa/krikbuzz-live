@@ -158,7 +158,7 @@ class MatchDetail(MatchSummary):
 
 
 # --- Predictions & Leaderboard ---
-PredictionBucket = Literal["0-5", "6-10", "11-15", "16+", "11+"]
+PredictionBucket = Literal["0-5", "6-10", "11+"]
 
 
 class PredictionCreate(BaseModel):

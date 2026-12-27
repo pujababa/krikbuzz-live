@@ -13,7 +13,7 @@ The application provides **11 core fan workspaces** plus the **Krikbuzz Match In
 2. **Live Commentary (`commentary`)**: Ball-by-ball timeline with event badges (`WICKET`, `FOUR`, `SIX`, `EXTRA`) and asynchronous AI commentary.
 3. **Full Scorecard (`scorecard`)**: Innings-switching batting and bowling tables, extras, partnerships, and fall of wickets.
 4. **Match Analytics (`analytics`)**: Worm comparison chart, Manhattan over-by-over chart, run rate & chase pressure, turning points, and explainable deterministic win probability.
-5. **Predictions (`predictions`)**: Over-wise fan predictions that lock once an over starts, enforce 1 prediction per user per innings per over, and award **10 pts** (exact bucket) or **3 pts** (adjacent bucket). Standard non-overlapping buckets are `0-5`, `6-10`, `11-15`, and `16+` *(legacy `11+` is also accepted by the API for compatibility: `10 pts` for `>= 11`, `3 pts` for `6-10`, `0 pts` for `0-5`)*.
+5. **Predictions (`predictions`)**: Over-wise fan predictions that lock once an over starts, enforce 1 prediction per user per innings per over, and award **10 pts** (exact bucket) or **3 pts** (adjacent bucket). Accepted buckets are exactly `0-5`, `6-10`, and `11+`.
 6. **Leaderboard (`leaderboard`)**: Match-level and paginated global fan leaderboards.
 7. **Fan Chat (`chat`)**: Real-time fan chat with sliding-window rate limiting (5 messages / 10s -> `HTTP 429`) and abuse moderation (`HTTP 422`).
 8. **AI Match Assistant (`ask`)**: Grounded `Ask the Match`, AI match summary (3 highlights), tactical brief, and head-to-head comparison using persisted match data only.
@@ -92,7 +92,7 @@ Copy `.env.example` to `.env` and fill in values as needed (never commit `.env`)
 | `GET` | `/api/matches` | User | List/search matches (`?q=&status=`) |
 | `GET` | `/api/matches/{id}/balls?since={seq}` | User | Returns `{"balls": [...]}` strictly after `seq` in ascending order |
 | `WS` | `/ws?matchId={id}&since={seq}` | User | Ordered missed-ball replay followed by live `ball`, `scoreboard`, `commentary_update`, `chat` events |
-| `POST` | `/api/matches/{id}/predictions` | User | Submit over prediction (`0-5`, `6-10`, `11-15`, `16+`; also accepts `11+` for compatibility); locks when over starts |
+| `POST` | `/api/matches/{id}/predictions` | User | Submit over prediction (`0-5`, `6-10`, `11+`); locks when over starts |
 | `GET` | `/api/matches/{id}/leaderboard` | User | Per-match prediction leaderboard (active users only) |
 | `POST` | `/api/matches/{id}/chat` | User | Send live fan chat (5 msgs / 10s rolling window -> `429` + `Retry-After`; moderation -> `422`) |
 | `POST` | `/api/matches/{id}/ask` | User | Grounded `Ask the Match` with `source`, `snapshot_seq`, `snapshot_at` |

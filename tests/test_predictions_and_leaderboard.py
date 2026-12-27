@@ -21,12 +21,21 @@ def test_prediction_locking_uniqueness_and_scoring(client, fan_token, admin_toke
     # Duplicate prediction for over 2 by same user -> 409
     dup_pred = client.post(
         "/api/matches/demo/predictions",
-        json={"over_number": 2, "bucket": "11-15"},
+        json={"over_number": 2, "bucket": "11+"},
         headers=fan_headers,
     )
     assert dup_pred.status_code == 409
 
-    # Second fan predicts adjacent bucket "11-15" for over 2
+    # Legacy buckets ("11-15", "16+") must be rejected with HTTP 422
+    for legacy_bucket in ("11-15", "16+"):
+        bad_bucket = client.post(
+            "/api/matches/demo/predictions",
+            json={"over_number": 3, "bucket": legacy_bucket},
+            headers=fan_headers,
+        )
+        assert bad_bucket.status_code == 422
+
+    # Second fan predicts adjacent bucket "11+" for over 2
     fan2_signup = client.post(
         "/api/auth/signup",
         json={
@@ -40,7 +49,7 @@ def test_prediction_locking_uniqueness_and_scoring(client, fan_token, admin_toke
     assert (
         client.post(
             "/api/matches/demo/predictions",
-            json={"over_number": 2, "bucket": "11-15"},
+            json={"over_number": 2, "bucket": "11+"},
             headers=fan2_headers,
         ).status_code
         == 201
@@ -92,7 +101,7 @@ def test_prediction_locking_uniqueness_and_scoring(client, fan_token, admin_toke
 def test_prediction_bucket_boundaries():
     from app.services.cricket import score_prediction
 
-    # Exact boundaries: 0-5, 6-10, 11-15, 16+, and 11+
+    # Exact boundaries: 0-5, 6-10, and 11+
     assert score_prediction("0-5", 0) == 10
     assert score_prediction("0-5", 5) == 10
     assert score_prediction("0-5", 6) == 3
@@ -124,7 +133,7 @@ def test_predictions_same_over_across_different_innings(client, fan_token, admin
     # Same user can also predict innings 2, over 2 without conflicting
     p2 = client.post(
         "/api/matches/demo/predictions",
-        json={"innings": 2, "over_number": 2, "bucket": "11-15"},
+        json={"innings": 2, "over_number": 2, "bucket": "11+"},
         headers=fan_headers,
     )
     assert p2.status_code == 201
@@ -204,7 +213,7 @@ def test_prediction_locks_on_wide_start_and_zero_point_leaderboard(client, fan_t
     )
     assert late_res.status_code == 400
 
-    # Complete over 2 with 6 boundaries (1 + 24 = 25 runs, bucket 16+/11+) -> 0-5 scores 0 pts
+    # Complete over 2 with 6 boundaries (1 + 24 = 25 runs, bucket 11+) -> 0-5 scores 0 pts
     for _ in range(6):
         client.post(
             "/api/matches/demo/simulate",

@@ -31,7 +31,7 @@ from app.schemas import (
     WinProbability,
 )
 
-PREDICTION_BUCKETS = ["0-5", "6-10", "11-15", "16+"]
+PREDICTION_BUCKETS = ["0-5", "6-10", "11+"]
 logger = logging.getLogger(__name__)
 _RESET_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 
@@ -74,18 +74,10 @@ def get_bucket_for_runs(runs: int) -> str:
         return "0-5"
     if runs <= 10:
         return "6-10"
-    if runs <= 15:
-        return "11-15"
-    return "16+"
+    return "11+"
 
 
 def score_prediction(predicted_bucket: str, actual_runs: int) -> int:
-    if predicted_bucket == "11+":
-        if actual_runs >= 11:
-            return 10
-        if 6 <= actual_runs <= 10:
-            return 3
-        return 0
     actual_bucket = get_bucket_for_runs(actual_runs)
     idx_pred = PREDICTION_BUCKETS.index(predicted_bucket)
     idx_actual = PREDICTION_BUCKETS.index(actual_bucket)
